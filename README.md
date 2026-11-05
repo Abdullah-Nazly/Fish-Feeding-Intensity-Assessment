@@ -62,27 +62,40 @@ jupyter notebook data/build_index.ipynb
 
 ## Setup — Google Colab
 
-```python
-# 1. Mount the shared Google Drive
-from google.colab import drive
-drive.mount('/content/drive', force_remount=True)
+> **Before you start:** Add your GitHub token to Colab Secrets (`🔑` icon in the left panel) with the key name `GITHUB_TOKEN`.
 
-# 2. Clone the repo
+```python
+from google.colab import drive, userdata
 import os
-if not os.path.exists('/content/fish-ffia'):
-    !git clone https://github.com/Abdullah-Nazly/Fish-Feeding-Intensity-Assessment.git /content/fish-ffia
-%cd /content/fish-ffia
+
+# 1. Mount Google Drive
+drive.mount('/content/drive')
+
+# 2. Clone the repo using your GitHub token
+token      = userdata.get('GITHUB_TOKEN')
+repo_owner = "Abdullah-Nazly"
+repo_name  = "Fish-Feeding-Intensity-Assessment"
+if not os.path.exists(f'/content/{repo_name}'):
+    os.system(f'git clone https://{token}@github.com/{repo_owner}/{repo_name}.git /content/{repo_name}')
+
+%cd /content/{repo_name}
 
 # 3. Install dependencies
 !pip install -q -r requirements.txt
 
-# 4. Data paths (shared drive — no download needed)
-AUDIO_ROOT = '/content/drive/Shareddrives/YOUR_SHARED_DRIVE_NAME/AFFIA3K/audio'
-VIDEO_ROOT  = '/content/drive/Shareddrives/YOUR_SHARED_DRIVE_NAME/AFFIA3K/video'
+# 4. Verify access to the shared Drive folder
+SHARED_FOLDER = '/content/drive/MyDrive/Research_Trends'
+if os.path.exists(SHARED_FOLDER):
+    print("Connected to Research_Trends:", os.listdir(SHARED_FOLDER))
+else:
+    print("ERROR: Could not find Research_Trends. Add a shortcut to your My Drive.")
+
+# 5. Data paths (update subfolder name if needed)
+AUDIO_ROOT = os.path.join(SHARED_FOLDER, 'AFFIA3K', 'audio')
+VIDEO_ROOT = os.path.join(SHARED_FOLDER, 'AFFIA3K', 'video')
 ```
 
-> Replace `YOUR_SHARED_DRIVE_NAME` with the actual shared drive name.  
-> `index.csv` and `split.csv` are already in the repo — no need to re-run `build_index.ipynb`.
+> `index.csv` and `split.csv` are already committed — no need to re-run `build_index.ipynb`.
 
 ---
 
