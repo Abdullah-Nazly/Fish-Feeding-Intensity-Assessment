@@ -1,18 +1,24 @@
-"""Method 2 (hand-crafted video features): per-clip motion and GLCM texture features.
+"""Method 2: Computer Vision-based Feeding Activity Index (CVFAI)
+Strict reproduction of Liu et al. (2014), Aquacultural Engineering 60, pp. 20-27.
 
-Motion features follow the frame-difference feeding index of Liu et al. (2014);
-texture features follow the GLCM approach of Zhou et al. (2017).
+Pipeline per clip:
+  1. Read BGR frames (colour preserved for YUV background step).
+  2. Background suppression: BGR -> YUV, Sub = V - U - M, clip, histogram-equalise (Eq. 5).
+  3. Per consecutive frame pair: ΔI = Σ|Ig(x,y) - If(x,y)|  (Eq. 1, sum not count).
+  4. CVFAI_f = OMEGA * ΔI / S_I  (Eq. 3). OMEGA = 1, see constant below.
+  5. Reflection-frame detection and interpolation (Section 2.4) — stub for Danishya.
+  6. CVFAI = mean(CVFAI_f) over the clip  (Eq. 4).
 
-Output: results/video_features.csv with one row per clip:
-    clip_id, label, split, motion_*, glcm_*, feat_time_s
+Output: results/m2_cvfai/cvfai_per_clip.csv
+  columns: clip_id, label, split, cvfai_mean, n_frames, n_reflection_frames, feat_time_s
 
-Usage (from the repo root):
-    python methods/m2_video_svm/extract_features.py \
-        --index data/index.csv --split splits/split.csv \
-        --data-root /content/drive/MyDrive/Research_Trends \
-        --out results/video_features.csv
-    # quick test on 20 clips first:
-    python methods/m2_video_svm/extract_features.py --limit 20 --out results/video_features_test.csv
+Usage (from repo root):
+    python methods/m2_video_svm/extract_features.py \\
+        --index data/index.csv --split splits/split.csv \\
+        --data-root /content/drive/Shareddrives/<drive-name>/AFFIA3K/video \\
+        --out results/m2_cvfai/cvfai_per_clip.csv
+    # quick test on 20 clips:
+    python methods/m2_video_svm/extract_features.py --limit 20
 """
 
 import argparse
@@ -22,88 +28,156 @@ import time
 import cv2
 import numpy as np
 import pandas as pd
-from skimage.feature import graycomatrix, graycoprops
+
+# ---------------------------------------------------------------------------
+# Named constants — all tunable parameters in one place
+# ---------------------------------------------------------------------------
 
 SEED = 42
-FRAME_SIZE = (320, 240)          # (width, height) after resizing
-FRAME_STEP = 2                   # use every 2nd frame
-DIFF_THRESHOLD = 25              # grey-level change counted as "moved"
-GLCM_FRAMES = 5                  # frames per clip used for texture
-GLCM_LEVELS = 64                 # grey levels after quantisation
-GLCM_ANGLES = [0, np.pi / 4, np.pi / 2, 3 * np.pi / 4]  # 0/45/90/135 degrees
+
+FRAME_STEP = 1          # use every frame; paper captured at 15 fps and used every frame
+
+FRAME_SIZE = (320, 240) # (width, height) resize applied uniformly to all clips.
+                        # Eq. 3 divides ΔI by S_I so the index is resolution-independent.
+
+M = 5                   # background suppression offset: Sub = V - U - M  (Eq. 5, Section 2.3.2).
+                        # Paper used m = 5. Re-tune on AFFIA3K only if V-U-M does not
+                        # separate fish from background; document any change in the report.
+
+OMEGA = 1               # overlap coefficient (Eq. 2). Paper derives omega from manually
+                        # counted visible fish per frame (Section 3.1). AFFIA3K provides no
+                        # per-frame fish counts, so OMEGA = 1 is used (no overlap correction).
+
+SOBEL_KSIZE = 5         # 5x5 Sobel kernel for reflection detection (Section 2.4.2).
+SOBEL_THRESHOLD = 0.15  # normalised gradient magnitude threshold (Section 2.4.2).
+ALPHA = 0.014           # reflection frame if filled-edge area > ALPHA * S_I (Section 3.2).
+                        # Paper determined 0.014 experimentally on their tank footage.
+
+S_I = FRAME_SIZE[0] * FRAME_SIZE[1]   # image size in pixels (denominator in Eq. 3)
+
+VIDEO_MARKER = "data/raw/video/"
 
 np.random.seed(SEED)
 
 
+# ---------------------------------------------------------------------------
+# Frame reading
+# ---------------------------------------------------------------------------
+
 def read_frames(path):
-    """Return a list of grayscale, resized frames (every FRAME_STEP-th frame)."""
+    """Return a list of BGR frames (every FRAME_STEP-th frame).
+
+    Frames are kept in colour: the YUV background suppression step (Eq. 5) and
+    the red-channel reflection detection (Section 2.4.2) both require colour.
+    """
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
-        raise IOError(f"OpenCV cannot open {path}")
+        raise IOError(f"OpenCV cannot open: {path}")
     frames, i = [], 0
     while True:
         ok, frame = cap.read()
         if not ok:
             break
         if i % FRAME_STEP == 0:
-            grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            frames.append(cv2.resize(grey, FRAME_SIZE, interpolation=cv2.INTER_AREA))
+            frames.append(cv2.resize(frame, FRAME_SIZE, interpolation=cv2.INTER_AREA))
         i += 1
     cap.release()
     if len(frames) < 2:
-        raise ValueError(f"Fewer than 2 frames read from {path}")
+        raise ValueError(f"Fewer than 2 usable frames in {path}")
     return frames
 
 
-def motion_features(frames):
-    """Share of changed pixels between consecutive frames (Liu et al., 2014)."""
-    ratios = []
-    for prev, cur in zip(frames[:-1], frames[1:]):
-        diff = cv2.absdiff(cur, prev)
-        ratios.append(float(np.mean(diff > DIFF_THRESHOLD)))
-    ratios = np.array(ratios)
-    return {
-        "motion_mean": ratios.mean(),
-        "motion_std": ratios.std(),
-        "motion_max": ratios.max(),
-        "motion_median": float(np.median(ratios)),
-    }
+# ---------------------------------------------------------------------------
+# Background suppression (Section 2.3.2, Eq. 5)
+# ---------------------------------------------------------------------------
+
+def background_suppress(frame_bgr):
+    """Convert one BGR frame to a background-suppressed intensity image.
+
+    Steps (Liu et al. 2014, Section 2.3.2, Fig. 3):
+      1. BGR -> YUV
+      2. Sub = V - U - M  (signed arithmetic, clipped to 0..255)
+      3. Histogram equalisation on Sub
+    Returns a uint8 single-channel image used as input for Eq. 1.
+    """
+    yuv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2YUV)
+    U = yuv[:, :, 1].astype(np.int16)
+    V = yuv[:, :, 2].astype(np.int16)
+    sub = np.clip(V - U - M, 0, 255).astype(np.uint8)
+    return cv2.equalizeHist(sub)
 
 
-def glcm_features(frames):
-    """GLCM contrast, energy, homogeneity, correlation and entropy (Zhou et al., 2017),
-    averaged over GLCM_FRAMES evenly spaced frames and the four angles."""
-    picks = np.linspace(0, len(frames) - 1, num=min(GLCM_FRAMES, len(frames))).astype(int)
-    rows = []
-    for k in picks:
-        q = (frames[k].astype(np.uint16) * GLCM_LEVELS // 256).astype(np.uint8)
-        glcm = graycomatrix(q, distances=[1], angles=GLCM_ANGLES,
-                            levels=GLCM_LEVELS, symmetric=True, normed=True)
-        feats = {p: graycoprops(glcm, p).mean()
-                 for p in ("contrast", "energy", "homogeneity", "correlation")}
-        ent = []
-        for a in range(len(GLCM_ANGLES)):
-            p = glcm[:, :, 0, a]
-            p = p[p > 0]
-            ent.append(-np.sum(p * np.log2(p)))
-        feats["entropy"] = float(np.mean(ent))
-        rows.append(feats)
-    df = pd.DataFrame(rows)
-    out = {f"glcm_{c}_mean": df[c].mean() for c in df.columns}
-    out.update({f"glcm_{c}_std": df[c].std(ddof=0) for c in df.columns})
-    return out
+# ---------------------------------------------------------------------------
+# Per-frame CVFAI (Eq. 1 and Eq. 3)
+# ---------------------------------------------------------------------------
+
+def cvfai_per_frame(frames):
+    """Compute CVFAI_f for every consecutive pair of background-suppressed frames.
+
+    Eq. 1:  ΔI      = Σ|Ig(x,y) - If(x,y)|   (sum of absolute intensity differences,
+                                                 NOT a count of binarised pixels)
+    Eq. 3:  CVFAI_f = OMEGA * ΔI / S_I
+
+    Returns a list of float CVFAI_f values, one per consecutive frame pair.
+    """
+    suppressed = [background_suppress(f) for f in frames]
+    values = []
+    for f, g in zip(suppressed[:-1], suppressed[1:]):
+        delta_I = float(cv2.absdiff(g, f).sum())   # Eq. 1 — raw sum, not binarised
+        values.append(OMEGA * delta_I / S_I)        # Eq. 3
+    return values
 
 
-VIDEO_MARKER = "data/raw/video/"
+# ---------------------------------------------------------------------------
+# Reflection-frame detection and interpolation (Section 2.4) — Danishya's task
+# ---------------------------------------------------------------------------
 
+def detect_reflection_frames(frames):
+    """Identify reflection frames via red-channel 5x5 Sobel filter (Section 2.4.2).
+
+    Returns a boolean list of length len(frames), True where frame is a reflection.
+
+    TODO (Danishya): implement the following steps (ref: paper Section 2.4.2, Fig. 5):
+      1. Extract red channel: R = frame[:, :, 2]
+      2. Compute Sobel gradient magnitude in x and y with ksize=SOBEL_KSIZE,
+         normalise to 0..1: mag = mag / mag.max()
+      3. Threshold at SOBEL_THRESHOLD, fill regions:
+         from scipy.ndimage import binary_fill_holes
+         filled = binary_fill_holes(mag > SOBEL_THRESHOLD)
+      4. Flag frame if filled area > ALPHA * S_I:
+         is_reflection = filled.sum() > ALPHA * S_I
+    Until implemented, all frames are treated as valid (no reflection correction).
+    """
+    return [False] * len(frames)
+
+
+def interpolate_reflections(cvfai_values, reflection_flags):
+    """Replace CVFAI_f at reflection frames with interpolated values (Section 2.4.1).
+
+    Flagged values are replaced by interpolation over the frame index — they are
+    not dropped. If every frame is flagged, the original values are returned as-is.
+    """
+    values = np.array(cvfai_values, dtype=float)
+    flags = np.array(reflection_flags, dtype=bool)
+    n_reflection = int(flags.sum())
+    if flags.all():
+        return values.tolist(), n_reflection
+    indices = np.arange(len(values))
+    valid = ~flags
+    values[flags] = np.interp(indices[flags], indices[valid], values[valid])
+    return values.tolist(), n_reflection
+
+
+# ---------------------------------------------------------------------------
+# Path resolver (local or Colab/Drive)
+# ---------------------------------------------------------------------------
 
 def resolve(path, data_root):
     """Map a video_path from index.csv to a readable file.
 
-    index.csv was built on a laptop, so its paths look like
-    /home/.../data/raw/video/<class>/<folder>/<file>.mp4. With --data-root set,
-    everything after data/raw/video/ is joined onto the data root instead
-    (for example the mounted Google Drive video folder in Colab)."""
+    With --data-root set, everything after data/raw/video/ is joined onto
+    data_root (e.g. the mounted Google Shared Drive video folder in Colab).
+    """
     if not data_root:
         return path
     norm = path.replace("\\", "/")
@@ -114,53 +188,74 @@ def resolve(path, data_root):
     return os.path.join(data_root, norm)
 
 
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--index", default="data/index.csv")
-    ap.add_argument("--split", default="splits/split.csv")
+    ap.add_argument("--index",     default="data/index.csv")
+    ap.add_argument("--split",     default="splits/split.csv")
     ap.add_argument("--data-root", default="",
-                    help="folder holding the class subfolders (none/, weak/, middle/, strong/), e.g. the mounted Drive video folder")
-    ap.add_argument("--out", default="results/video_features.csv")
-    ap.add_argument("--limit", type=int, default=0, help="only process the first N clips (testing)")
+                    help="folder containing class subfolders of video clips")
+    ap.add_argument("--out",       default="results/m2_cvfai/cvfai_per_clip.csv")
+    ap.add_argument("--limit",     type=int, default=0,
+                    help="process only the first N clips (quick testing)")
     args = ap.parse_args()
 
-    # keep_default_na=False: otherwise pandas reads the class label "None" as missing
     idx = pd.read_csv(args.index, keep_default_na=False)
     if os.path.exists(args.split):
         split = pd.read_csv(args.split, keep_default_na=False)
         keep = [c for c in split.columns if c not in idx.columns or c == "clip_id"]
         idx = idx.merge(split[keep], on="clip_id", how="left")
     if args.limit:
-        idx = idx.groupby("label", group_keys=False).head(max(1, args.limit // idx["label"].nunique()))
+        idx = idx.groupby("label", group_keys=False).head(
+            max(1, args.limit // idx["label"].nunique())
+        )
 
     rows, failed = [], []
     t_all = time.time()
+
     for n, r in enumerate(idx.itertuples(index=False), 1):
         path = resolve(r.video_path, args.data_root)
         t0 = time.time()
         try:
             frames = read_frames(path)
-            feats = {**motion_features(frames), **glcm_features(frames)}
-        except Exception as e:  # keep going; report failures at the end
+            cvfai_f = cvfai_per_frame(frames)
+            refl_flags = detect_reflection_frames(frames[:-1])  # one flag per frame pair
+            cvfai_f, n_refl = interpolate_reflections(cvfai_f, refl_flags)
+            cvfai_mean = float(np.mean(cvfai_f))                # Eq. 4
+        except Exception as e:
             failed.append((r.clip_id, str(e)))
             continue
-        row = {"clip_id": r.clip_id, "label": r.label}
+
+        row = {
+            "clip_id":             r.clip_id,
+            "label":               r.label,
+            "cvfai_mean":          round(cvfai_mean, 6),
+            "n_frames":            len(frames),
+            "n_reflection_frames": n_refl,
+            "feat_time_s":         round(time.time() - t0, 4),
+        }
         if "split" in idx.columns:
             row["split"] = getattr(r, "split")
-        row.update(feats)
-        row["feat_time_s"] = round(time.time() - t0, 4)
         rows.append(row)
+
         if n % 100 == 0:
-            print(f"{n}/{len(idx)} clips done ({time.time() - t_all:.0f}s)")
+            print(f"{n}/{len(idx)} clips done ({time.time() - t_all:.0f}s elapsed)")
 
     out = pd.DataFrame(rows)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     out.to_csv(args.out, index=False, float_format="%.6f")
-    print(f"Wrote {len(out)} rows to {args.out}")
+
+    print(f"\nWrote {len(out)} rows to {args.out}")
     if len(out):
-        print(f"Mean feature time per clip: {out['feat_time_s'].mean():.3f}s")
+        print(f"Mean CVFAI        : {out['cvfai_mean'].mean():.4f}")
+        print(f"Mean feature time : {out['feat_time_s'].mean():.3f}s per clip")
     if failed:
-        print(f"{len(failed)} clips failed, e.g.: {failed[:5]}")
+        print(f"{len(failed)} clips failed:")
+        for clip_id, msg in failed[:5]:
+            print(f"  {clip_id}: {msg}")
 
 
 if __name__ == "__main__":
