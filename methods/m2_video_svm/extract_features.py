@@ -28,6 +28,7 @@ import time
 import cv2
 import numpy as np
 import pandas as pd
+from scipy.ndimage import binary_fill_holes
 
 # ---------------------------------------------------------------------------
 # Named constants — all tunable parameters in one place
@@ -52,6 +53,11 @@ SOBEL_KSIZE = 5         # 5x5 Sobel kernel for reflection detection (Section 2.4
 SOBEL_THRESHOLD = 0.15  # normalised gradient magnitude threshold (Section 2.4.2).
 ALPHA = 0.014           # reflection frame if filled-edge area > ALPHA * S_I (Section 3.2).
                         # Paper determined 0.014 experimentally on their tank footage.
+SOBEL_NORM = "frame_max"  # how the gradient magnitude is scaled to 0..1 before the threshold:
+                          # "frame_max" = divide by each frame's maximum;
+                          # "fixed"     = divide by SOBEL_MAX_MAG (same scale for every frame).
+                          # Choose with --sobel-norm after checking flag rates; report the choice.
+SOBEL_MAX_MAG = 48.0 * np.sqrt(2)  # largest 5x5 Sobel magnitude on a 0..1 image (48 per axis)
 
 S_I = FRAME_SIZE[0] * FRAME_SIZE[1]   # image size in pixels (denominator in Eq. 3)
 
@@ -132,23 +138,39 @@ def cvfai_per_frame(frames):
 # Reflection-frame detection and interpolation (Section 2.4) — Danishya's task
 # ---------------------------------------------------------------------------
 
+def reflection_area(frame_bgr):
+    """Fraction of the image covered by filled red-channel Sobel edges (Section 2.4.2).
+
+      1. Red channel (OpenCV is BGR, so index 2), scaled to 0..1.
+      2. 5x5 Sobel gradient magnitude in x and y, normalised to 0..1.
+      3. Threshold at SOBEL_THRESHOLD and fill enclosed regions.
+      4. Return filled area / S_I (compared with ALPHA by the caller).
+    """
+    red = frame_bgr[:, :, 2].astype(np.float32) / 255.0
+    gx = cv2.Sobel(red, cv2.CV_32F, 1, 0, ksize=SOBEL_KSIZE)
+    gy = cv2.Sobel(red, cv2.CV_32F, 0, 1, ksize=SOBEL_KSIZE)
+    mag = np.hypot(gx, gy)
+    if SOBEL_NORM == "frame_max":
+        mag = mag / (mag.max() + 1e-8)
+    else:  # "fixed": divide by the largest possible 5x5 Sobel magnitude on a 0..1 image
+        mag = mag / SOBEL_MAX_MAG
+    filled = binary_fill_holes(mag > SOBEL_THRESHOLD)
+    return float(filled.sum()) / S_I
+
+
 def detect_reflection_frames(frames):
     """Identify reflection frames via red-channel 5x5 Sobel filter (Section 2.4.2).
 
-    Returns a boolean list of length len(frames), True where frame is a reflection.
-
-    TODO (Danishya): implement the following steps (ref: paper Section 2.4.2, Fig. 5):
-      1. Extract red channel: R = frame[:, :, 2]
-      2. Compute Sobel gradient magnitude in x and y with ksize=SOBEL_KSIZE,
-         normalise to 0..1: mag = mag / mag.max()
-      3. Threshold at SOBEL_THRESHOLD, fill regions:
-         from scipy.ndimage import binary_fill_holes
-         filled = binary_fill_holes(mag > SOBEL_THRESHOLD)
-      4. Flag frame if filled area > ALPHA * S_I:
-         is_reflection = filled.sum() > ALPHA * S_I
-    Until implemented, all frames are treated as valid (no reflection correction).
+    Returns a boolean list of length len(frames), True where frame is a reflection
+    (filled-edge area > ALPHA of the image).
     """
-    return [False] * len(frames)
+    return [reflection_area(f) > ALPHA for f in frames]
+
+
+def pair_flags(frame_flags):
+    """One flag per consecutive frame pair: CVFAI_f uses frames f and f+1, so the
+    value is flagged if either frame is a reflection frame."""
+    return [a or b for a, b in zip(frame_flags[:-1], frame_flags[1:])]
 
 
 def interpolate_reflections(cvfai_values, reflection_flags):
@@ -201,7 +223,10 @@ def main():
     ap.add_argument("--out",       default="results/m2_cvfai/cvfai_per_clip.csv")
     ap.add_argument("--limit",     type=int, default=0,
                     help="process only the first N clips (quick testing)")
+    ap.add_argument("--sobel-norm", choices=["frame_max", "fixed"], default=SOBEL_NORM,
+                    help="scaling of the Sobel magnitude before the 0.15 threshold")
     args = ap.parse_args()
+    globals()["SOBEL_NORM"] = args.sobel_norm
 
     idx = pd.read_csv(args.index, keep_default_na=False)
     if os.path.exists(args.split):
@@ -222,7 +247,7 @@ def main():
         try:
             frames = read_frames(path)
             cvfai_f = cvfai_per_frame(frames)
-            refl_flags = detect_reflection_frames(frames[:-1])  # one flag per frame pair
+            refl_flags = pair_flags(detect_reflection_frames(frames))  # one flag per pair
             cvfai_f, n_refl = interpolate_reflections(cvfai_f, refl_flags)
             cvfai_mean = float(np.mean(cvfai_f))                # Eq. 4
         except Exception as e:
