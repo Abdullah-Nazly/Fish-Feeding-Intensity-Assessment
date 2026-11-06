@@ -55,7 +55,7 @@ def fit_thresholds(x, y, n_candidates=N_CANDIDATES):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--features", default="results/m2_cvfai/cvfai_per_clip.csv")
-    ap.add_argument("--pred-out", default="results/m2_cvfai_predictions.csv")
+    ap.add_argument("--pred-out", default="results/m2_cvfai/predictions.csv")
     ap.add_argument("--out-dir", default="results/m2_cvfai")
     args = ap.parse_args()
 
