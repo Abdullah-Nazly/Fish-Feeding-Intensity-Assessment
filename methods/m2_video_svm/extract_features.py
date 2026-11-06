@@ -58,6 +58,12 @@ SOBEL_NORM = "frame_max"  # how the gradient magnitude is scaled to 0..1 before 
                           # "fixed"     = divide by SOBEL_MAX_MAG (same scale for every frame).
                           # Choose with --sobel-norm after checking flag rates; report the choice.
 SOBEL_MAX_MAG = 48.0 * np.sqrt(2)  # largest 5x5 Sobel magnitude on a 0..1 image (48 per axis)
+REFLECTION_MODE = "paper"  # "paper": ALPHA test on the whole filled-edge area, as published.
+                           # "static_removed": AFFIA3K adaptation, edges present in at least
+                           # STATIC_FRACTION of a clip's frames are removed before the ALPHA test.
+                           # With "paper", every AFFIA3K frame exceeds ALPHA (tank rim, central
+                           # cylinder and timestamp are always present), so nothing can be corrected.
+STATIC_FRACTION = 0.5      # pixel counts as fixed scene if it is an edge in >= 50% of the frames
 
 S_I = FRAME_SIZE[0] * FRAME_SIZE[1]   # image size in pixels (denominator in Eq. 3)
 
@@ -138,13 +144,12 @@ def cvfai_per_frame(frames):
 # Reflection-frame detection and interpolation (Section 2.4) — Danishya's task
 # ---------------------------------------------------------------------------
 
-def reflection_area(frame_bgr):
-    """Fraction of the image covered by filled red-channel Sobel edges (Section 2.4.2).
+def reflection_mask(frame_bgr):
+    """Filled red-channel Sobel edge mask (Section 2.4.2).
 
       1. Red channel (OpenCV is BGR, so index 2), scaled to 0..1.
-      2. 5x5 Sobel gradient magnitude in x and y, normalised to 0..1.
+      2. 5x5 Sobel gradient magnitude in x and y, scaled to 0..1 (see SOBEL_NORM).
       3. Threshold at SOBEL_THRESHOLD and fill enclosed regions.
-      4. Return filled area / S_I (compared with ALPHA by the caller).
     """
     red = frame_bgr[:, :, 2].astype(np.float32) / 255.0
     gx = cv2.Sobel(red, cv2.CV_32F, 1, 0, ksize=SOBEL_KSIZE)
@@ -154,17 +159,38 @@ def reflection_area(frame_bgr):
         mag = mag / (mag.max() + 1e-8)
     else:  # "fixed": divide by the largest possible 5x5 Sobel magnitude on a 0..1 image
         mag = mag / SOBEL_MAX_MAG
-    filled = binary_fill_holes(mag > SOBEL_THRESHOLD)
-    return float(filled.sum()) / S_I
+    return binary_fill_holes(mag > SOBEL_THRESHOLD)
+
+
+def reflection_area(frame_bgr):
+    """Filled-edge area as a fraction of the image (paper's quantity, compared with ALPHA)."""
+    return float(reflection_mask(frame_bgr).sum()) / S_I
+
+
+def reflection_areas(frames):
+    """Per-frame area used for the ALPHA test, according to REFLECTION_MODE.
+
+    "paper"          : whole filled-edge area (Liu et al., 2014, as published).
+    "static_removed" : adaptation for AFFIA3K. Pixels that are edges in at least
+                       STATIC_FRACTION of the clip's frames (tank rim, central
+                       cylinder, timestamp, cable) are treated as fixed scene and
+                       removed; only the remaining, transient edge area is
+                       compared with ALPHA.
+    """
+    masks = np.stack([reflection_mask(f) for f in frames])
+    if REFLECTION_MODE == "static_removed":
+        static = masks.mean(axis=0) >= STATIC_FRACTION
+        masks = masks & ~static
+    return masks.reshape(len(frames), -1).sum(axis=1) / S_I
 
 
 def detect_reflection_frames(frames):
     """Identify reflection frames via red-channel 5x5 Sobel filter (Section 2.4.2).
 
-    Returns a boolean list of length len(frames), True where frame is a reflection
-    (filled-edge area > ALPHA of the image).
+    Returns a boolean list of length len(frames), True where the area from
+    reflection_areas() exceeds ALPHA of the image.
     """
-    return [reflection_area(f) > ALPHA for f in frames]
+    return [bool(a > ALPHA) for a in reflection_areas(frames)]
 
 
 def pair_flags(frame_flags):
@@ -225,8 +251,12 @@ def main():
                     help="process only the first N clips (quick testing)")
     ap.add_argument("--sobel-norm", choices=["frame_max", "fixed"], default=SOBEL_NORM,
                     help="scaling of the Sobel magnitude before the 0.15 threshold")
+    ap.add_argument("--reflection-mode", choices=["paper", "static_removed"],
+                    default=REFLECTION_MODE,
+                    help="paper = as published; static_removed = AFFIA3K adaptation")
     args = ap.parse_args()
     globals()["SOBEL_NORM"] = args.sobel_norm
+    globals()["REFLECTION_MODE"] = args.reflection_mode
 
     idx = pd.read_csv(args.index, keep_default_na=False)
     if os.path.exists(args.split):
