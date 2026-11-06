@@ -6,22 +6,29 @@ Pipeline per clip:
   2. Background suppression: BGR -> YUV, Sub = V - U - M, clip, histogram-equalise (Eq. 5).
   3. Per consecutive frame pair: ΔI = Σ|Ig(x,y) - If(x,y)|  (Eq. 1, sum not count).
   4. CVFAI_f = OMEGA * ΔI / S_I  (Eq. 3). OMEGA = 1, see constant below.
-  5. Reflection-frame detection and interpolation (Section 2.4) — stub for Danishya.
+  5. Reflection-frame detection and interpolation (Section 2.4).
   6. CVFAI = mean(CVFAI_f) over the clip  (Eq. 4).
 
 Output: results/m2_cvfai/cvfai_per_clip.csv
   columns: clip_id, label, split, cvfai_mean, n_frames, n_reflection_frames, feat_time_s
 
 Usage (from repo root):
-    python methods/m2_video_svm/extract_features.py \\
+    python methods/m2_cvfai/extract_features.py \\
         --index data/index.csv --split splits/split.csv \\
         --data-root /content/drive/Shareddrives/<drive-name>/AFFIA3K/video \\
         --out results/m2_cvfai/cvfai_per_clip.csv
+
+    # with calibrated α (run calibrate_alpha.py first):
+    python methods/m2_cvfai/extract_features.py \\
+        --reflection-mode calibrated \\
+        --alpha-json results/m2_cvfai/alpha_calibrated.json
+
     # quick test on 20 clips:
-    python methods/m2_video_svm/extract_features.py --limit 20
+    python methods/m2_cvfai/extract_features.py --limit 20
 """
 
 import argparse
+import json
 import os
 import time
 
@@ -58,13 +65,16 @@ SOBEL_NORM = "frame_max"  # how the gradient magnitude is scaled to 0..1 before 
                           # "fixed"     = divide by SOBEL_MAX_MAG (same scale for every frame).
                           # Choose with --sobel-norm after checking flag rates; report the choice.
 SOBEL_MAX_MAG = 48.0 * np.sqrt(2)  # largest 5x5 Sobel magnitude on a 0..1 image (48 per axis)
-REFLECTION_MODE = "none"   # FINAL SETTING: "none" = no reflection correction (see
-                           # results/m2_cvfai/reflection_diagnostic.csv and the report).
-                           # "paper": ALPHA test on the whole filled-edge area, as published.
-                           # "static_removed": AFFIA3K adaptation, edges present in at least
-                           # STATIC_FRACTION of a clip's frames are removed before the ALPHA test.
-                           # With "paper", every AFFIA3K frame exceeds ALPHA (tank rim, central
-                           # cylinder and timestamp are always present), so nothing can be corrected.
+REFLECTION_MODE = "calibrated"
+                           # "none"       : no reflection correction.
+                           # "paper"      : ALPHA test on whole filled-edge area, as published.
+                           #                α=0.014 flags 100% of AFFIA3K frames (tank structures).
+                           # "static_removed": removes edges present in ≥ STATIC_FRACTION of
+                           #                frames before the ALPHA test (diagnostic only).
+                           # "calibrated" : paper mode with α re-calibrated per camera session
+                           #                (Jan vs June) on train clips only, matching the
+                           #                paper's criterion of < 0.5% misclassified frames.
+                           #                Requires --alpha-json (from calibrate_alpha.py).
 STATIC_FRACTION = 0.5      # pixel counts as fixed scene if it is an edge in >= 50% of the frames
 
 S_I = FRAME_SIZE[0] * FRAME_SIZE[1]   # image size in pixels (denominator in Eq. 3)
@@ -72,6 +82,22 @@ S_I = FRAME_SIZE[0] * FRAME_SIZE[1]   # image size in pixels (denominator in Eq.
 VIDEO_MARKER = "data/raw/video/"
 
 np.random.seed(SEED)
+
+
+# ---------------------------------------------------------------------------
+# Session helpers
+# ---------------------------------------------------------------------------
+
+def get_session_type(clip_id):
+    """Return 'jan' or 'jun' from the month prefix in the clip_id session field.
+
+    clip_id format: {label}_{month}.{year}({session})-{tank}_{clip_num}
+    Month 1 = January sessions, Month 6 = June sessions.
+    """
+    parts = clip_id.split("_")
+    session = "_".join(parts[1:-1])   # e.g. "1.20(1)-4" or "6.18(1)-4"
+    month = session.split(".")[0]
+    return "jan" if month == "1" else "jun"
 
 
 # ---------------------------------------------------------------------------
@@ -258,13 +284,32 @@ def main():
                     help="process only the first N clips (quick testing)")
     ap.add_argument("--sobel-norm", choices=["frame_max", "fixed"], default=SOBEL_NORM,
                     help="scaling of the Sobel magnitude before the 0.15 threshold")
-    ap.add_argument("--reflection-mode", choices=["none", "paper", "static_removed"],
+    ap.add_argument("--reflection-mode",
+                    choices=["none", "paper", "static_removed", "calibrated"],
                     default=REFLECTION_MODE,
-                    help="none = no correction (final); paper = as published; "
-                         "static_removed = AFFIA3K adaptation (diagnostic only)")
+                    help="none = off; paper = as published (α=0.014); "
+                         "static_removed = diagnostic only; "
+                         "calibrated = paper mode with per-session α from --alpha-json")
+    ap.add_argument("--alpha-json", default="results/m2_cvfai/alpha_calibrated.json",
+                    help="path to alpha_calibrated.json produced by calibrate_alpha.py "
+                         "(required when --reflection-mode calibrated)")
     args = ap.parse_args()
     globals()["SOBEL_NORM"] = args.sobel_norm
-    globals()["REFLECTION_MODE"] = args.reflection_mode
+
+    alpha_map = {}
+    if args.reflection_mode == "calibrated":
+        if not os.path.exists(args.alpha_json):
+            raise FileNotFoundError(
+                f"--alpha-json not found: {args.alpha_json}. "
+                "Run calibrate_alpha.py first."
+            )
+        with open(args.alpha_json) as f:
+            alpha_map = json.load(f)
+        globals()["REFLECTION_MODE"] = "paper"   # use paper detector with calibrated α
+        globals()["SOBEL_NORM"] = "fixed"        # calibration was done with fixed norm
+        print(f"Calibrated α loaded: jan={alpha_map.get('jan')}, jun={alpha_map.get('jun')}")
+    else:
+        globals()["REFLECTION_MODE"] = args.reflection_mode
 
     idx = pd.read_csv(args.index, keep_default_na=False)
     if os.path.exists(args.split):
@@ -283,6 +328,8 @@ def main():
         path = resolve(r.video_path, args.data_root)
         t0 = time.time()
         try:
+            if alpha_map:
+                globals()["ALPHA"] = alpha_map.get(get_session_type(r.clip_id), ALPHA)
             frames = read_frames(path)
             cvfai_f = cvfai_per_frame(frames)
             refl_flags = pair_flags(detect_reflection_frames(frames))  # one flag per pair

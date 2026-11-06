@@ -54,10 +54,17 @@ def fit_thresholds(x, y, n_candidates=N_CANDIDATES):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--features", default="results/m2_cvfai/cvfai_per_clip.csv")
-    ap.add_argument("--pred-out", default="results/m2_cvfai/predictions.csv")
-    ap.add_argument("--out-dir", default="results/m2_cvfai")
+    ap.add_argument("--features",   default="results/m2_cvfai/cvfai_per_clip.csv")
+    ap.add_argument("--pred-out",   default="results/m2_cvfai/predictions.csv")
+    ap.add_argument("--out-dir",    default="results/m2_cvfai")
+    ap.add_argument("--alpha-json", default="results/m2_cvfai/alpha_calibrated.json",
+                    help="optional calibrated α values to include in summary.json")
     args = ap.parse_args()
+
+    alpha_calibrated = {}
+    if os.path.exists(args.alpha_json):
+        with open(args.alpha_json) as f:
+            alpha_calibrated = json.load(f)
 
     df = pd.read_csv(args.features, keep_default_na=False)
     df["y"] = df["label"].str.lower().map({c: i for i, c in enumerate(CLASSES)})
@@ -83,6 +90,7 @@ def main():
         "reflection_frames_total": int(df.n_reflection_frames.sum()),
         "clips_with_reflection": int((df.n_reflection_frames > 0).sum()),
         "mean_feat_time_s": float(df.feat_time_s.mean()),
+        "alpha_calibrated": alpha_calibrated,   # {} if calibrate_alpha.py not yet run
     }
 
     os.makedirs(args.out_dir, exist_ok=True)

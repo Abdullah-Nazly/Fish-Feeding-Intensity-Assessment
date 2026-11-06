@@ -7,15 +7,20 @@ reflection functions in `extract_features.py`.
 ## How to run (from the repo root)
 
 ```bash
-# 1. Per-clip CVFAI (final setting: no reflection correction)
-python methods/m2_video_svm/extract_features.py --data-root <video folder> \
-    --out results/m2_cvfai/cvfai_per_clip.csv
+# 1. Calibrate α on train clips (run once; produces alpha_calibrated.json)
+python methods/m2_cvfai/calibrate_alpha.py --data-root <video folder>
 
-# 2. Reflection diagnostic on a few clips per class (all detector settings)
-python methods/m2_cvfai/check_reflections.py --data-root <video folder> --per-class 3
+# 2. Per-clip CVFAI with calibrated reflection correction
+python methods/m2_cvfai/extract_features.py --data-root <video folder> \
+    --reflection-mode calibrated \
+    --alpha-json results/m2_cvfai/alpha_calibrated.json \
+    --out results/m2_cvfai/cvfai_per_clip.csv
 
 # 3. Evaluation: correlation, thresholds on train, test predictions
 python methods/m2_cvfai/evaluate_cvfai.py
+
+# (Optional) Reflection diagnostic on a few clips per class
+python methods/m2_cvfai/check_reflections.py --data-root <video folder> --per-class 3
 ```
 
 ## Reflection handling (Section 2.4 of the paper)
@@ -45,4 +50,4 @@ The validation split is not used, as there is nothing else to tune.
 
 Test set (218 clips): Spearman rho = 0.30 (p < 0.001), Pearson r = 0.11 (p = 0.10),
 accuracy 32.6%, macro F1 0.33 (chance 0.25). Liu et al. reported r = 0.9195 on their own tank.
-Full output: `results/m2_cvfai/summary.json`; predictions: `results/m2_cvfai_predictions.csv`.
+Full output: `results/m2_cvfai/summary.json`; predictions: `results/m2_cvfai/predictions.csv`.

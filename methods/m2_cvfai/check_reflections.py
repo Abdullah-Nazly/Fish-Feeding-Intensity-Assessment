@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "m2_video_svm"))
+sys.path.insert(0, os.path.dirname(__file__))
 import extract_features as ef  # noqa: E402
 
 SETTINGS = [(m, n) for m in ("paper", "static_removed") for n in ("frame_max", "fixed")]
