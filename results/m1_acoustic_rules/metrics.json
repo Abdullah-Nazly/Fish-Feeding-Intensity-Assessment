@@ -1,0 +1,21 @@
+{
+    "method": "Mallekh et al. (2003) adapted acoustic detector",
+    "test_clips": 218,
+    "accuracy": 0.40825688073394495,
+    "macro_f1": 0.37711878231819596,
+    "pearson_r": 0.3760120034983876,
+    "spearman_rho": 0.42776070979415265,
+    "mean_processing_seconds": 0.4764745673925634,
+    "thresholds": {
+        "t1": -9.645164762154953e-08,
+        "t2": 2.1209179967987582e-07,
+        "t3": 2.422660634331845e-07
+    },
+    "background_variance": 1.1048039887875318e-09,
+    "filter_order": 4,
+    "ripple_db": 1,
+    "stop_attenuation_db": 40,
+    "window_ms": 10,
+    "smoothing_size": 64,
+    "implementation_settings_verified_against_paper": false
+}
