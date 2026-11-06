@@ -5,8 +5,8 @@ Two classical methods are implemented and evaluated on the same clips:
 
 | Method | Approach | Input |
 |---|---|---|
-| M1 — Acoustic rule-based | Fixed frequency-band energy thresholds | Audio |
-| M2 — Video features + SVM | Motion + GLCM texture features, RBF-SVM | Video |
+| M1 — Acoustic rule-based | Fixed frequency-band energy thresholds (Lagardère & Mallekh 2000; Mallekh et al. 2003) | Audio |
+| M2 — CVFAI (Liu et al. 2014) | Intensity summation of frame differences, per-session calibrated reflection correction | Video |
 
 ---
 
@@ -25,7 +25,8 @@ Two classical methods are implemented and evaluated on the same clips:
 │   └── split.csv           # shared 70/15/15 stratified split (committed)
 ├── methods/
 │   ├── m1_acoustic_rules/
-│   └── m2_video_svm/
+│   ├── m2_video_svm/       # (deprecated folder, code moved to m2_cvfai/)
+│   └── m2_cvfai/           # extract_features.py, calibrate_alpha.py, evaluate_cvfai.py
 ├── results/                # prediction CSVs and figures, one subfolder per method
 ├── reports/
 │   ├── historical/         # LaTeX report (this submission)
