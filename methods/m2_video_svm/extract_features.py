@@ -58,7 +58,9 @@ SOBEL_NORM = "frame_max"  # how the gradient magnitude is scaled to 0..1 before 
                           # "fixed"     = divide by SOBEL_MAX_MAG (same scale for every frame).
                           # Choose with --sobel-norm after checking flag rates; report the choice.
 SOBEL_MAX_MAG = 48.0 * np.sqrt(2)  # largest 5x5 Sobel magnitude on a 0..1 image (48 per axis)
-REFLECTION_MODE = "paper"  # "paper": ALPHA test on the whole filled-edge area, as published.
+REFLECTION_MODE = "none"   # FINAL SETTING: "none" = no reflection correction (see
+                           # results/m2_cvfai/reflection_diagnostic.csv and the report).
+                           # "paper": ALPHA test on the whole filled-edge area, as published.
                            # "static_removed": AFFIA3K adaptation, edges present in at least
                            # STATIC_FRACTION of a clip's frames are removed before the ALPHA test.
                            # With "paper", every AFFIA3K frame exceeds ALPHA (tank rim, central
@@ -170,6 +172,9 @@ def reflection_area(frame_bgr):
 def reflection_areas(frames):
     """Per-frame area used for the ALPHA test, according to REFLECTION_MODE.
 
+    "none"           : no correction (final choice for AFFIA3K): the detector
+                       flags tank structures ("paper") or fish bodies
+                       ("static_removed") instead of reflections.
     "paper"          : whole filled-edge area (Liu et al., 2014, as published).
     "static_removed" : adaptation for AFFIA3K. Pixels that are edges in at least
                        STATIC_FRACTION of the clip's frames (tank rim, central
@@ -177,6 +182,8 @@ def reflection_areas(frames):
                        removed; only the remaining, transient edge area is
                        compared with ALPHA.
     """
+    if REFLECTION_MODE == "none":
+        return np.zeros(len(frames))
     masks = np.stack([reflection_mask(f) for f in frames])
     if REFLECTION_MODE == "static_removed":
         static = masks.mean(axis=0) >= STATIC_FRACTION
@@ -251,9 +258,10 @@ def main():
                     help="process only the first N clips (quick testing)")
     ap.add_argument("--sobel-norm", choices=["frame_max", "fixed"], default=SOBEL_NORM,
                     help="scaling of the Sobel magnitude before the 0.15 threshold")
-    ap.add_argument("--reflection-mode", choices=["paper", "static_removed"],
+    ap.add_argument("--reflection-mode", choices=["none", "paper", "static_removed"],
                     default=REFLECTION_MODE,
-                    help="paper = as published; static_removed = AFFIA3K adaptation")
+                    help="none = no correction (final); paper = as published; "
+                         "static_removed = AFFIA3K adaptation (diagnostic only)")
     args = ap.parse_args()
     globals()["SOBEL_NORM"] = args.sobel_norm
     globals()["REFLECTION_MODE"] = args.reflection_mode
