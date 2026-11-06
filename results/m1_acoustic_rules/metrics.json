@@ -1,21 +1,50 @@
 {
-    "method": "Mallekh et al. (2003) adapted acoustic detector",
-    "test_clips": 218,
-    "accuracy": 0.40825688073394495,
-    "macro_f1": 0.37711878231819596,
-    "pearson_r": 0.3760120034983876,
-    "spearman_rho": 0.42776070979415265,
-    "mean_processing_seconds": 0.4764745673925634,
-    "thresholds": {
-        "t1": -9.645164762154953e-08,
-        "t2": 2.1209179967987582e-07,
-        "t3": 2.422660634331845e-07
+    "method": "Mallekh et al. (2003) acoustic detector of feeding activity",
+    "paper": "Aquaculture 221 (2003) 481-489",
+    "split_file": "splits/split.csv",
+    "random_seed": 42,
+    "n_train": 1016,
+    "n_val": 218,
+    "n_test": 218,
+    "test_accuracy": 0.3944954128440367,
+    "test_macro_f1": 0.399675313799054,
+    "test_regression_r2": 0.14856127991932902,
+    "test_spearman_rho": 0.4231316882432633,
+    "train_regression": {
+        "intercept": -5.152463506435397e-08,
+        "slope": 8.060454351448549e-08,
+        "r2": 0.14006371459526284,
+        "p": 3.9579146727051477e-35
     },
-    "background_variance": 1.1048039887875318e-09,
-    "filter_order": 4,
-    "ripple_db": 1,
-    "stop_attenuation_db": 40,
-    "window_ms": 10,
-    "smoothing_size": 64,
-    "implementation_settings_verified_against_paper": false
+    "thresholds": {
+        "t1": -1.897992314606351e-09,
+        "t2": -1.6230819020037763e-09,
+        "t3": 6.243403392820009e-09
+    },
+    "background_variance": 1.7458425614175635e-09,
+    "filter": {
+        "pass_band_hz": [
+            6000,
+            8000
+        ],
+        "stop_band_hz": [
+            5000,
+            9000
+        ],
+        "stop_atten_db": 40,
+        "pass_ripple_db": 1.0,
+        "elliptic_order": 4,
+        "high_pass_hz": 60,
+        "high_pass_order": 2,
+        "filtering": "causal (sosfilt)"
+    },
+    "window_s": 0.0234375,
+    "display_average_n": 64,
+    "mean_processing_seconds": 0.3049046344290638,
+    "deviations_from_paper": [
+        "D1 background from train 'none' clips (no pre-feeding recording in AFFIA3K)",
+        "D2 regression against intensity level 0-3 instead of pellet count",
+        "D3 three thresholds on A to output 4 classes (paper has no classifier)",
+        "D4 ripple 1 dB, 2nd-order Butterworth 60 Hz high-pass, native 256 kHz (not stated in paper)"
+    ]
 }
