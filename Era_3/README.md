@@ -4,7 +4,7 @@ This folder covers **Era 3** of our group's FFIA review paper (Research Trends, 
 
 > Cui, M., Liu, X., Zhao, J., Sun, J., Lian, G., Chen, T., Plumbley, M. D., Li, D. and Wang, W. (2022). *Fish Feeding Intensity Assessment in Aquaculture: A New Audio Dataset AFFIA3K and a Deep Learning Algorithm.* IEEE 32nd International Workshop on Machine Learning for Signal Processing (MLSP). [DOI: 10.1109/MLSP55214.2022.9943405](https://doi.org/10.1109/MLSP55214.2022.9943405). Literature review ID: **P037**.
 
-Original code: [github.com/FishMaster93/AFFIA3K](https://github.com/FishMaster93/AFFIA3K). An unchanged copy is kept in `Reference/AFFIA3K-main/`.
+Original code: [github.com/FishMaster93/AFFIA3K](https://github.com/FishMaster93/AFFIA3K). A copy is kept in `Reference/AFFIA3K-main/` (unchanged, except one unused 25 MB pretrained file was removed).
 
 ---
 
@@ -258,7 +258,7 @@ Model files (`.pt`) and audio are never committed to GitHub.
 | `splits/runA_paper_split.csv` | Run A: which clips are train, val or test |
 | `splits/runB_group_split.csv` | Run B: the group split matched to our clip list (includes the shared `clip_id`) |
 | `results/results_summary.csv` | The main results table (Section 7.1) |
-| `Reference/AFFIA3K-main/` | The authors' released code, unchanged |
+| `Reference/AFFIA3K-main/` | The authors' released code, unchanged except that the unused 25 MB pretrained file `panns_data/Cnn10_mAP=0.380.pth` was removed (it is in the authors' GitHub repo) |
 
 Per-clip test predictions (`test_predictions_*.csv`) and training histories (`history.csv`) are on Drive in `RT/era3_runs/`. They can be copied to `results/` for scoring with the group's `common/evaluate.py`.
 

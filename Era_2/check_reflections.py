@@ -5,7 +5,7 @@ for each combination of reflection mode ("paper", "static_removed") and Sobel
 scaling ("frame_max", "fixed"). Saves one example figure for the report.
 
 Usage (from repo root, in Colab):
-    python methods/m2_cvfai/check_reflections.py --data-root "$VIDEO_ROOT" --per-class 3
+    python Era_2/check_reflections.py --data-root "$VIDEO_ROOT" --per-class 3
 """
 import argparse
 import os
@@ -33,7 +33,7 @@ def main():
     ap.add_argument("--index", default="data/index.csv")
     ap.add_argument("--data-root", required=True)
     ap.add_argument("--per-class", type=int, default=3)
-    ap.add_argument("--fig", default="results/m2_cvfai/reflection_example.png")
+    ap.add_argument("--fig", default="Era_2/results/reflection_example.png")
     args = ap.parse_args()
 
     idx = pd.read_csv(args.index, keep_default_na=False)
