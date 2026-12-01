@@ -10,7 +10,7 @@ Two classical methods are implemented and evaluated on the same clips:
 
 ---
 
-## Project structure
+## Project structure.
 
 ```
 ├── common/
