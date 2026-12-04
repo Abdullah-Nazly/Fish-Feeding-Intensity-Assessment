@@ -178,7 +178,7 @@ if not os.path.exists(f'/content/{repo}'):
 Points for the owners to confirm or fix:
 
 - [ ] **`common/evaluate.py`:** `classification_report` is given `target_names` without `labels`. With text labels, sklearn sorts the classes alphabetically, so the per-class names can be printed next to the wrong rows. Adding `labels=CLASSES` fixes it. Accuracy and macro F1 are not affected.
-- [ ] **`Era_2/README.md`:** it still shows the old paths (`methods/m2_cvfai/...`, `results/m2_cvfai/...`). It also quotes accuracy 32.6% / macro F1 0.33, while `Era_2/results/summary.json` gives 31.7% / 0.317.
+- [ ] **`Era_2/README.md`:** it quotes accuracy 32.6% / macro F1 0.33, while `Era_2/results/summary.json` gives 31.7% / 0.317. (Its file paths were updated to the new `Era_2/` layout.)
 - [ ] **Label formats differ:** Era 1 predictions use class names, while Era 2 predictions use numbers 0–3 (none, weak, middle, strong). Agree on one format, ideally class names.
 - [ ] **Absolute paths:** `data/index.csv` and `splits/split.csv` store full paths from one laptop. Relative paths (`class/session/file`) would work on every machine.
 - [ ] **Drive folder names:** Era 1 and Era 3 use different Drive folder names. Agree on one shared path.
