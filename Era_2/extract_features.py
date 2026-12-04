@@ -9,22 +9,22 @@ Pipeline per clip:
   5. Reflection-frame detection and interpolation (Section 2.4).
   6. CVFAI = mean(CVFAI_f) over the clip  (Eq. 4).
 
-Output: results/m2_cvfai/cvfai_per_clip.csv
+Output: Era_2/results/cvfai_per_clip.csv
   columns: clip_id, label, split, cvfai_mean, n_frames, n_reflection_frames, feat_time_s
 
 Usage (from repo root):
-    python methods/m2_cvfai/extract_features.py \\
+    python Era_2/extract_features.py \\
         --index data/index.csv --split splits/split.csv \\
         --data-root /content/drive/Shareddrives/<drive-name>/AFFIA3K/video \\
-        --out results/m2_cvfai/cvfai_per_clip.csv
+        --out Era_2/results/cvfai_per_clip.csv
 
     # with calibrated α (run calibrate_alpha.py first):
-    python methods/m2_cvfai/extract_features.py \\
+    python Era_2/extract_features.py \\
         --reflection-mode calibrated \\
-        --alpha-json results/m2_cvfai/alpha_calibrated.json
+        --alpha-json Era_2/results/alpha_calibrated.json
 
     # quick test on 20 clips:
-    python methods/m2_cvfai/extract_features.py --limit 20
+    python Era_2/extract_features.py --limit 20
 """
 
 import argparse
@@ -279,7 +279,7 @@ def main():
     ap.add_argument("--split",     default="splits/split.csv")
     ap.add_argument("--data-root", default="",
                     help="folder containing class subfolders of video clips")
-    ap.add_argument("--out",       default="results/m2_cvfai/cvfai_per_clip.csv")
+    ap.add_argument("--out",       default="Era_2/results/cvfai_per_clip.csv")
     ap.add_argument("--limit",     type=int, default=0,
                     help="process only the first N clips (quick testing)")
     ap.add_argument("--sobel-norm", choices=["frame_max", "fixed"], default=SOBEL_NORM,
@@ -290,7 +290,7 @@ def main():
                     help="none = off; paper = as published (α=0.014); "
                          "static_removed = diagnostic only; "
                          "calibrated = paper mode with per-session α from --alpha-json")
-    ap.add_argument("--alpha-json", default="results/m2_cvfai/alpha_calibrated.json",
+    ap.add_argument("--alpha-json", default="Era_2/results/alpha_calibrated.json",
                     help="path to alpha_calibrated.json produced by calibrate_alpha.py "
                          "(required when --reflection-mode calibrated)")
     args = ap.parse_args()

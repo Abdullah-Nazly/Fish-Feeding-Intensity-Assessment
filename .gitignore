@@ -23,3 +23,9 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# Model checkpoints and large arrays - never commit
+*.pt
+*.pth
+*.ckpt
+*.npy

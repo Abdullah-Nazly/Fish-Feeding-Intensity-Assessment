@@ -10,10 +10,10 @@ Applied here: run the detector (fixed normalisation, paper mode) on TRAIN clips
 only, group by camera session (January vs June from the clip_id), and set
 α = 99.5th percentile of per-frame filled areas. Test clips are never seen.
 
-Output: results/m2_cvfai/alpha_calibrated.json  →  {"jan": <float>, "jun": <float>}
+Output: Era_2/results/alpha_calibrated.json  →  {"jan": <float>, "jun": <float>}
 
 Usage (from repo root):
-    python methods/m2_cvfai/calibrate_alpha.py --data-root <video folder>
+    python Era_2/calibrate_alpha.py --data-root <video folder>
 """
 
 import argparse
@@ -36,7 +36,7 @@ def main():
     ap.add_argument("--split",     default="splits/split.csv")
     ap.add_argument("--data-root", default="",
                     help="folder containing class subfolders of video clips")
-    ap.add_argument("--out",       default="results/m2_cvfai/alpha_calibrated.json")
+    ap.add_argument("--out",       default="Era_2/results/alpha_calibrated.json")
     args = ap.parse_args()
 
     # fixed normalisation + paper mode (whole filled-edge area, as published)

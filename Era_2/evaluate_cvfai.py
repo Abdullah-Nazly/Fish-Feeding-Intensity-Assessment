@@ -4,13 +4,13 @@
   2. Three ordered thresholds chosen on TRAIN clips only (maximise macro F1).
   3. Test clips predicted once with those thresholds.
 
-Inputs : results/m2_cvfai/cvfai_per_clip.csv (from extract_features.py)
-Outputs: results/m2_cvfai_predictions.csv          clip_id, true, pred  (for common/evaluate.py)
-         results/m2_cvfai/summary.json             correlations, thresholds, scores
-         results/m2_cvfai/cvfai_boxplot.png        CVFAI per class (report figure)
+Inputs : Era_2/results/cvfai_per_clip.csv (from extract_features.py)
+Outputs: Era_2/results/predictions.csv          clip_id, true, pred  (for common/evaluate.py)
+         Era_2/results/summary.json             correlations, thresholds, scores
+         Era_2/results/cvfai_boxplot.png        CVFAI per class (report figure)
 
 Usage (from repo root):
-    python methods/m2_cvfai/evaluate_cvfai.py
+    python Era_2/evaluate_cvfai.py
 """
 import argparse
 import itertools
@@ -54,10 +54,10 @@ def fit_thresholds(x, y, n_candidates=N_CANDIDATES):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--features",   default="results/m2_cvfai/cvfai_per_clip.csv")
-    ap.add_argument("--pred-out",   default="results/m2_cvfai/predictions.csv")
-    ap.add_argument("--out-dir",    default="results/m2_cvfai")
-    ap.add_argument("--alpha-json", default="results/m2_cvfai/alpha_calibrated.json",
+    ap.add_argument("--features",   default="Era_2/results/cvfai_per_clip.csv")
+    ap.add_argument("--pred-out",   default="Era_2/results/predictions.csv")
+    ap.add_argument("--out-dir",    default="Era_2/results")
+    ap.add_argument("--alpha-json", default="Era_2/results/alpha_calibrated.json",
                     help="optional calibrated α values to include in summary.json")
     args = ap.parse_args()
 
