@@ -1,12 +1,12 @@
-# methods/m4_uffia/config.yaml
+# Era_4/config.yaml
 # All paths are relative to the repo root (resolved at runtime)
 # Colab overrides: set data_root and cache_dir to Drive mount paths
 
 repo_root: ""          # set to /content/Fish-Feeding-Intensity-Assessment on Colab
 data_root: ""          # set to Drive folder containing data/raw/audio and data/raw/video
 cache_dir: ""          # where preprocessed tensors are saved (Drive folder on Colab)
-checkpoint_dir: "results/m4_uffia/checkpoints"
-results_dir: "results/m4_uffia"
+checkpoint_dir: "Era_4/results/checkpoints"
+results_dir: "Era_4/results"
 
 split_csv: "splits/split.csv"
 
