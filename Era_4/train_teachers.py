@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-# methods/m4_uffia/train_teachers.py
+# Era_4/train_teachers.py
 # Train CNN10 audio teacher and S3D video teacher on our train split.
-# Teachers are trained independently and saved to checkpoint_dir.
+# Teachers are trained independently and saved to ckpt_dir.
+# Resumes automatically from last checkpoint after a disconnect.
 #
 # Usage:
-#   python methods/m4_uffia/train_teachers.py [--config methods/m4_uffia/config.yaml]
+#   python Era_4/train_teachers.py --config Era_4/config.yaml \
+#       --repo_root /path/to/repo --cache_dir /path/to/cache \
+#       --ckpt_dir /path/to/checkpoints --teacher both
 
 import sys
 import os
@@ -23,10 +26,12 @@ from tqdm import tqdm
 # CLI
 # ---------------------------------------------------------------------------
 parser = argparse.ArgumentParser(description="Train CNN10 and S3D teacher models.")
-parser.add_argument("--config", default="methods/m4_uffia/config.yaml")
+parser.add_argument("--config",    default="Era_4/config.yaml")
 parser.add_argument("--repo_root", default="")
-parser.add_argument("--teacher", choices=["audio", "video", "both"], default="both",
-                    help="Which teacher to train")
+parser.add_argument("--data_root", default="")
+parser.add_argument("--cache_dir", default="")
+parser.add_argument("--ckpt_dir",  default="")
+parser.add_argument("--teacher",   choices=["audio", "video", "both"], default="both")
 args = parser.parse_args()
 
 # ---------------------------------------------------------------------------
@@ -35,18 +40,19 @@ args = parser.parse_args()
 from omegaconf import OmegaConf
 
 cfg = OmegaConf.load(args.config)
-repo_root = args.repo_root or cfg.repo_root or os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-data_root = cfg.data_root or repo_root
-cache_dir = cfg.cache_dir or os.path.join(repo_root, "data", "cache", "m4_uffia")
-split_csv = os.path.join(repo_root, cfg.split_csv)
-ckpt_dir = os.path.join(repo_root, cfg.checkpoint_dir)
+repo_root   = args.repo_root or cfg.repo_root or os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))
+data_root   = args.data_root or cfg.data_root or repo_root
+cache_dir   = args.cache_dir or cfg.cache_dir or os.path.join(repo_root, "data", "cache", "era4")
+ckpt_dir    = args.ckpt_dir  or os.path.join(repo_root, cfg.checkpoint_dir)
+split_csv   = os.path.join(repo_root, cfg.split_csv)
+results_dir = os.path.join(repo_root, cfg.results_dir)
 os.makedirs(ckpt_dir, exist_ok=True)
 
-seed = cfg.teacher_training.seed
-batch_size = cfg.teacher_training.batch_size
-max_epoch = cfg.teacher_training.max_epoch
-lr = cfg.teacher_training.learning_rate
+seed        = cfg.teacher_training.seed
+batch_size  = cfg.teacher_training.batch_size
+max_epoch   = cfg.teacher_training.max_epoch
+lr          = cfg.teacher_training.learning_rate
 num_workers = cfg.teacher_training.num_workers
 num_classes = cfg.model.num_classes
 
@@ -56,7 +62,7 @@ np.random.seed(seed)
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
-log_dir = os.path.join(repo_root, cfg.results_dir, "logs")
+log_dir = os.path.join(results_dir, "logs")
 os.makedirs(log_dir, exist_ok=True)
 logging.basicConfig(
     level=logging.INFO,
@@ -83,6 +89,7 @@ from uffia.model_zoo.S3D import S3D
 device = "cuda" if torch.cuda.is_available() else "cpu"
 logger.info(f"Device: {device}")
 
+
 # ---------------------------------------------------------------------------
 # Data loaders
 # ---------------------------------------------------------------------------
@@ -90,68 +97,91 @@ def make_loaders(num_frames):
     train_loader = get_dataloader(split_csv, "train", repo_root, cache_dir,
                                   batch_size=batch_size, num_frames=num_frames,
                                   num_workers=num_workers, drop_last=True)
-    val_loader = get_dataloader(split_csv, "val", repo_root, cache_dir,
-                                batch_size=batch_size, num_frames=num_frames,
-                                num_workers=num_workers)
+    val_loader   = get_dataloader(split_csv, "val",   repo_root, cache_dir,
+                                  batch_size=batch_size, num_frames=num_frames,
+                                  num_workers=num_workers)
     return train_loader, val_loader
 
 
 # ---------------------------------------------------------------------------
-# Generic training loop
+# Generic training loop with resume support
 # ---------------------------------------------------------------------------
-def train_model(model, train_loader, val_loader, modality, ckpt_path, extract_fn):
+def train_model(model, train_loader, val_loader, ckpt_path, last_path, extract_fn):
     """
     Generic training loop.
-    extract_fn(batch) -> (input_tensor, target_tensor, output_dict)
+    extract_fn(model, batch, device) -> (input_tensor, target_tensor, output_dict)
+    Saves last.pt every 10 epochs for resume after disconnect.
     """
-    optimizer = optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.999))
-    best_acc = 0.0
+    optimizer   = optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.999))
+    best_acc    = 0.0
+    start_epoch = 0
 
-    for epoch in range(max_epoch):
+    if os.path.exists(last_path):
+        ck = torch.load(last_path, map_location=device, weights_only=False)
+        model.load_state_dict(ck["model"])
+        optimizer.load_state_dict(ck["opt"])
+        start_epoch = ck["epoch"] + 1
+        best_acc    = ck["best_acc"]
+        np.random.set_state(ck["np_rng"])
+        torch.set_rng_state(ck["torch_rng"])
+        if device == "cuda" and ck.get("cuda_rng") is not None:
+            torch.cuda.set_rng_state(ck["cuda_rng"])
+        logger.info(f"Resuming from epoch {start_epoch} (best_acc={best_acc:.4f})")
+
+    if start_epoch >= max_epoch:
+        logger.info(f"Already finished ({start_epoch} epochs).")
+        return
+
+    for epoch in range(start_epoch, max_epoch):
         model.train()
         total_loss = 0.0
-        correct = 0
-        total = 0
+        correct    = 0
+        total      = 0
 
-        for batch in tqdm(train_loader, desc=f"Epoch {epoch+1}/{max_epoch} train"):
-            input_t, target, output = extract_fn(model, batch, device)
-            loss = nn.CrossEntropyLoss()(output['clipwise_output'], target)
+        for batch in tqdm(train_loader, desc=f"Epoch {epoch+1}/{max_epoch}"):
+            _, target, output = extract_fn(model, batch, device)
+            loss = nn.CrossEntropyLoss()(output["clipwise_output"], target)
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
-            preds = output['clipwise_output'].argmax(dim=1)
-            correct += (preds == target).sum().item()
-            total += target.size(0)
+            correct += (output["clipwise_output"].argmax(dim=1) == target).sum().item()
+            total   += target.size(0)
 
-        train_acc = correct / total
+        train_acc  = correct / total
         train_loss = total_loss / len(train_loader)
 
-        # Validation
         model.eval()
         val_correct = 0
-        val_total = 0
+        val_total   = 0
         with torch.no_grad():
             for batch in val_loader:
                 _, target, output = extract_fn(model, batch, device)
-                preds = output['clipwise_output'].argmax(dim=1)
-                val_correct += (preds == target).sum().item()
-                val_total += target.size(0)
+                val_correct += (output["clipwise_output"].argmax(dim=1) == target).sum().item()
+                val_total   += target.size(0)
         val_acc = val_correct / val_total
 
-        logger.info(f"Epoch {epoch+1}: train_loss={train_loss:.4f} train_acc={train_acc:.4f} val_acc={val_acc:.4f}")
+        logger.info(f"Epoch {epoch+1}: loss={train_loss:.4f} train={train_acc:.4f} val={val_acc:.4f}")
 
         if val_acc > best_acc:
             best_acc = val_acc
-            torch.save({
-                "epoch": epoch,
-                "model_state_dict": model.state_dict(),
-                "optimizer_state_dict": optimizer.state_dict(),
-                "val_acc": val_acc,
-            }, ckpt_path)
-            logger.info(f"  Saved best model (val_acc={val_acc:.4f}) -> {ckpt_path}")
+            torch.save({"epoch": epoch, "model_state_dict": model.state_dict(),
+                        "optimizer_state_dict": optimizer.state_dict(),
+                        "val_acc": val_acc}, ckpt_path)
+            logger.info(f"  Saved best (val_acc={val_acc:.4f}) -> {ckpt_path}")
 
-    logger.info(f"Training complete. Best val_acc={best_acc:.4f}")
+        if (epoch + 1) % 10 == 0 or epoch == max_epoch - 1:
+            torch.save({
+                "model":     model.state_dict(),
+                "opt":       optimizer.state_dict(),
+                "epoch":     epoch,
+                "best_acc":  best_acc,
+                "np_rng":    np.random.get_state(),
+                "torch_rng": torch.get_rng_state(),
+                "cuda_rng":  torch.cuda.get_rng_state() if device == "cuda" else None,
+            }, last_path)
+
+    logger.info(f"Done. Best val_acc={best_acc:.4f}")
 
 
 # ---------------------------------------------------------------------------
@@ -161,29 +191,25 @@ def train_audio_teacher():
     logger.info("=" * 60)
     logger.info("Training CNN10 Audio Teacher")
     logger.info("=" * 60)
-
     train_loader, val_loader = make_loaders(num_frames=cfg.video.num_frames_teacher)
-
     frontend = Audio_Frontend(
-        sample_rate=cfg.audio.sample_rate,
-        window_size=cfg.audio.window_size,
-        hop_size=cfg.audio.hop_size,
-        mel_bins=cfg.audio.mel_bins,
-        fmin=cfg.audio.fmin,
-        fmax=cfg.audio.fmax,
+        sample_rate=cfg.audio.sample_rate, window_size=cfg.audio.window_size,
+        hop_size=cfg.audio.hop_size,       mel_bins=cfg.audio.mel_bins,
+        fmin=cfg.audio.fmin,               fmax=cfg.audio.fmax,
     )
-    cnn10_backbone = PANNS_Cnn10(classes_num=num_classes)
-    audio_teacher = AudioModel_pre_Cnn10(frontend=frontend, backbone=cnn10_backbone)
-    audio_teacher = audio_teacher.to(device)
+    model = AudioModel_pre_Cnn10(
+        frontend=frontend, backbone=PANNS_Cnn10(classes_num=num_classes)
+    ).to(device)
 
     def extract_audio(model, batch, device):
-        waveform = batch["waveform"].to(device)
+        wav    = batch["waveform"].to(device)
         target = batch["target"].to(device)
-        output = model(waveform)
-        return waveform, target, output
+        return wav, target, model(wav)
 
-    ckpt_path = os.path.join(ckpt_dir, "audio_teacher_best.pt")
-    train_model(audio_teacher, train_loader, val_loader, "a", ckpt_path, extract_audio)
+    train_model(model, train_loader, val_loader,
+                ckpt_path=os.path.join(ckpt_dir, "audio_teacher_best.pt"),
+                last_path=os.path.join(ckpt_dir, "audio_teacher_last.pt"),
+                extract_fn=extract_audio)
 
 
 # ---------------------------------------------------------------------------
@@ -193,24 +219,21 @@ def train_video_teacher():
     logger.info("=" * 60)
     logger.info("Training S3D Video Teacher")
     logger.info("=" * 60)
-
     train_loader, val_loader = make_loaders(num_frames=cfg.video.num_frames_teacher)
-
-    s3d_backbone = S3D(classes_num=num_classes)
-    video_teacher = VideoModel_Pre_S3D(backbone=s3d_backbone)
-    video_teacher = video_teacher.to(device)
+    model = VideoModel_Pre_S3D(backbone=S3D(classes_num=num_classes)).to(device)
 
     def extract_video(model, batch, device):
-        video = batch["video_form"].to(device)
+        video  = batch["video_form"].to(device)
         target = batch["target"].to(device)
-        output = model(video)
-        # S3D returns (logits, video_embed) tuple; wrap in dict
-        if isinstance(output, tuple):
-            output = {"clipwise_output": output[0]}
-        return video, target, output
+        out    = model(video)
+        if isinstance(out, tuple):
+            out = {"clipwise_output": out[0]}
+        return video, target, out
 
-    ckpt_path = os.path.join(ckpt_dir, "video_teacher_best.pt")
-    train_model(video_teacher, train_loader, val_loader, "v", ckpt_path, extract_video)
+    train_model(model, train_loader, val_loader,
+                ckpt_path=os.path.join(ckpt_dir, "video_teacher_best.pt"),
+                last_path=os.path.join(ckpt_dir, "video_teacher_last.pt"),
+                extract_fn=extract_video)
 
 
 # ---------------------------------------------------------------------------

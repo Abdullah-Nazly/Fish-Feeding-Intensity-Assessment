@@ -1,5 +1,5 @@
-# methods/m4_uffia/data.py
-# Dataset class for M4 U-FFIA method.
+# Era_4/data.py
+# Dataset class for U-FFIA (Era 4).
 # Reads splits/split.csv via common.data_utils.load_split.
 # Label order: none=0, weak=1, middle=2, strong=3  (our repo standard)
 # Original U-FFIA label order was: none=0, strong=1, middle=2, weak=3
@@ -26,13 +26,6 @@ def _resolve_path(csv_path, root, media_type):
     """
     Resolve a path from split.csv to an absolute path under data_root.
     Works whether csv_path is an absolute path (from our repo) or a relative one.
-
-    Args:
-        csv_path: path string as stored in split.csv
-        root: data_root (repo root or Drive mount)
-        media_type: "audio" or "video"
-    Returns:
-        Path object pointing to the actual file
     """
     marker = f"/data/raw/{media_type}/"
     rel = str(csv_path).replace("\\", "/")
@@ -46,24 +39,26 @@ def _resolve_path(csv_path, root, media_type):
 # ---------------------------------------------------------------------------
 class UFFFIADataset(Dataset):
     """
-    PyTorch Dataset for U-FFIA (M4).
+    PyTorch Dataset for U-FFIA (Era 4).
 
-    Loads preprocessed tensors from cache_dir/{clip_id}.pt
+    Loads preprocessed tensors from cache_dir/{clip_id}.pt.
     Each cache file contains:
-        {"audio": tensor(samples,), "frames": tensor(T, C, H, W), "label": int}
+        {"audio": tensor(samples,), "frames": tensor(T, C, H, W) uint8, "label": int}
 
     Args:
-        split_csv: path to splits/split.csv
-        subset: "train", "val", "test", or None for all
-        repo_root: absolute path to the repo root
-        cache_dir: absolute path to cache directory
-        num_frames: number of frames to use from cached frames tensor
+        split_csv:          path to splits/split.csv
+        subset:             "train", "val", "test", or None for all
+        repo_root:          absolute path to the repo root
+        cache_dir:          absolute path to cache directory
+        num_frames:         frames to give to the student (default 4)
+        num_frames_teacher: if set, also return this many frames for the
+                            video teacher as "video_form_teacher" in the batch
     """
 
-    def __init__(self, split_csv, subset, repo_root, cache_dir, num_frames=4):
+    def __init__(self, split_csv, subset, repo_root, cache_dir,
+                 num_frames=4, num_frames_teacher=None):
         super().__init__()
 
-        # Import common data_utils from repo root
         sys.path.insert(0, str(Path(repo_root)))
         from common.data_utils import load_split
 
@@ -71,13 +66,24 @@ class UFFFIADataset(Dataset):
         self.repo_root = Path(repo_root)
         self.cache_dir = Path(cache_dir)
         self.num_frames = num_frames
+        self.num_frames_teacher = num_frames_teacher
 
     def __len__(self):
         return len(self.df)
 
+    def _sample_frames(self, frames, n):
+        """Uniformly sample n frames from a (T, C, H, W) tensor."""
+        T = frames.shape[0]
+        if T >= n:
+            indices = torch.linspace(0, T - 1, n).long()
+            return frames[indices]
+        # Pad with last frame if needed
+        pad = frames[-1:].expand(n - T, -1, -1, -1)
+        return torch.cat([frames, pad], dim=0)
+
     def __getitem__(self, idx):
         row = self.df.iloc[idx]
-        clip_id = row["clip_id"]
+        clip_id   = row["clip_id"]
         label_str = row["label"]
         label_idx = label_to_idx[label_str]
 
@@ -85,48 +91,41 @@ class UFFFIADataset(Dataset):
         if not cache_path.exists():
             raise FileNotFoundError(
                 f"Cache file not found: {cache_path}\n"
-                f"Run cache_inputs.py first to preprocess the data:\n"
-                f"  python methods/m4_uffia/cache_inputs.py"
+                f"Run cache_inputs.py first:\n"
+                f"  python Era_4/cache_inputs.py"
             )
 
         data = torch.load(cache_path, weights_only=True)
-        audio = data["audio"]          # (samples,)
-        frames = data["frames"]        # (T, C, H, W)
-        cached_label = data["label"]   # int
+        audio  = data["audio"]   # (samples,)
+        frames = data["frames"]  # (T, C, H, W) — may be uint8 or float32
 
-        # Subsample frames to num_frames if needed
-        T = frames.shape[0]
-        if T >= self.num_frames:
-            indices = torch.linspace(0, T - 1, self.num_frames).long()
-            frames = frames[indices]
-        else:
-            # Repeat last frame to pad
-            pad = frames[-1:].expand(self.num_frames - T, -1, -1, -1)
-            frames = torch.cat([frames, pad], dim=0)
+        # Handle uint8 cache (saves ~11 GB vs float32)
+        if frames.dtype == torch.uint8:
+            frames = frames.float() / 255.0
 
-        return {
-            "waveform": audio,
-            "video_form": frames,
-            "target": torch.tensor(label_idx, dtype=torch.long),
-            "clip_id": clip_id,
+        student_frames = self._sample_frames(frames, self.num_frames)
+
+        item = {
+            "waveform":   audio,
+            "video_form": student_frames,
+            "target":     torch.tensor(label_idx, dtype=torch.long),
+            "clip_id":    clip_id,
         }
+
+        if self.num_frames_teacher is not None:
+            item["video_form_teacher"] = self._sample_frames(frames, self.num_frames_teacher)
+
+        return item
 
 
 def get_dataloader(split_csv, subset, repo_root, cache_dir, batch_size,
-                   num_frames=4, num_workers=4, shuffle=None, drop_last=False):
+                   num_frames=4, num_frames_teacher=None,
+                   num_workers=4, shuffle=None, drop_last=False):
     """
     Convenience wrapper to get a DataLoader.
 
-    Args:
-        split_csv: path to splits/split.csv
-        subset: "train", "val", "test"
-        repo_root: repo root path
-        cache_dir: cache directory path
-        batch_size: batch size
-        num_frames: number of video frames
-        num_workers: DataLoader workers
-        shuffle: if None, shuffles only for train subset
-        drop_last: drop incomplete final batch
+    If num_frames_teacher is set, each batch will contain both
+    "video_form" (student, num_frames) and "video_form_teacher" (num_frames_teacher).
     """
     if shuffle is None:
         shuffle = (subset == "train")
@@ -137,9 +136,10 @@ def get_dataloader(split_csv, subset, repo_root, cache_dir, batch_size,
         repo_root=repo_root,
         cache_dir=cache_dir,
         num_frames=num_frames,
+        num_frames_teacher=num_frames_teacher,
     )
 
-    loader = DataLoader(
+    return DataLoader(
         dataset,
         batch_size=batch_size,
         shuffle=shuffle,
@@ -147,4 +147,3 @@ def get_dataloader(split_csv, subset, repo_root, cache_dir, batch_size,
         drop_last=drop_last,
         pin_memory=True,
     )
-    return loader

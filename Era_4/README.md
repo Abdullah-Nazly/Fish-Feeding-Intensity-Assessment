@@ -28,18 +28,10 @@ It consists of:
 ## How to Run (Colab)
 
 1. Open `m4_uffia_colab.ipynb` in Google Colab
-2. Enable GPU: Runtime > Change runtime type > T4 GPU
+2. Enable GPU: Runtime → Change runtime type → **T4 GPU**
 3. Add a Colab Secret named `GITHUB_TOKEN` with your GitHub personal access token
-4. Run cells in order:
-   - **Cell 1:** Mount Google Drive
-   - **Cell 2:** Clone repo
-   - **Cell 3:** Install requirements
-   - **Cell 4:** Set config paths (edit `DRIVE_DATA_ROOT` to your Drive folder)
-   - **Cell 5:** `cache_inputs.py` — preprocess clips to tensors (run once)
-   - **Cell 6:** `train_teachers.py` — train CNN10 and S3D teachers
-   - **Cell 6b:** Update config with teacher checkpoint paths
-   - **Cell 7:** `train_uffia.py` — train U-FFIA student with KD
-   - **Cell 8:** `evaluate_uffia.py` — test predictions -> `results/m4_uffia/`
+4. Edit **cell 2 only**: set `DRIVE_ROOT` and `DATA_DIR` to your Drive layout
+5. **Runtime → Run all** — each step resumes after a disconnect, just run all again
 
 ---
 
@@ -64,3 +56,8 @@ It consists of:
 | **batch_size** | 30–50 (released configs) | 20 (paper Table III) | Use paper-reported setting |
 | **learning_rate** | 1e-5 (one released config) | 1e-4 (paper Section IV-C) | Use paper-reported setting |
 | **seed** | 25 (original `main_kl_unified.py`) | 42 (our repo standard) | Consistent across all our methods |
+| **Pretrained audio backbone** | `AudioModel_MV2` loads PANNs `MobileNetV2.pth` from hard-coded path | Loaded via `--audio_pretrained` CLI arg; falls back to random weights with a warning if not provided | Hard-coded path replaced with config; paper says to start from AudioSet pretrained weights |
+| **Frame count in KD** | Video teacher receives the same 4-frame batch as the student, though it was trained on 16 frames | Student training dataloader returns both student frames (4) and teacher frames (16); teacher sees its own frame count during distillation | Mismatch would cause the teacher to produce soft labels from an input distribution it never saw during training |
+| **Cache format** | Not applicable (original used server-side pickle files) | Frames stored as uint8 (0–255) rather than float32 — cache is ~3.5 GB instead of ~14 GB; converted back to float32 on load | Fits within free Google Drive quota; original float32 format would exhaust it |
+| **Resume after disconnect** | No resume; a disconnect means restarting training from scratch | Scripts save `*_last.pt` every 10 epochs with full RNG state; rerunning the same cell resumes transparently | Colab T4 sessions disconnect after a few hours; 200 + 50 + 50 epochs cannot complete in one session |
+| **Config file not overwritten** | Notebook wrote Colab paths into `config.yaml` via `OmegaConf.save`, which would conflict on `git pull` | All runtime paths passed as CLI args (`--repo_root`, `--data_root`, `--cache_dir`, `--ckpt_dir`); `config.yaml` holds only repo-relative defaults and is never modified at runtime | Avoids dirty tracked files and merge conflicts |
