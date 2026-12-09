@@ -1,0 +1,54 @@
+# Era_4/config.yaml
+# All paths are relative to the repo root (resolved at runtime)
+# Colab overrides: set data_root and cache_dir to Drive mount paths
+
+repo_root: ""          # set to /content/Fish-Feeding-Intensity-Assessment on Colab
+data_root: ""          # set to Drive folder containing data/raw/audio and data/raw/video
+cache_dir: ""          # where preprocessed tensors are saved (Drive folder on Colab)
+checkpoint_dir: "Era_4/results/checkpoints"
+results_dir: "Era_4/results"
+
+split_csv: "splits/split.csv"
+
+audio:
+  sample_rate: 64000
+  window_size: 2048
+  hop_size: 1024
+  mel_bins: 128
+  fmin: 1
+  fmax: 32000      # 64kHz/2 Nyquist
+
+video:
+  image_size: 224
+  num_frames_student: 4   # paper: 4 frames for student
+  num_frames_teacher: 16  # S3D teacher uses more frames
+
+model:
+  num_classes: 4
+  transformer_depth: 6
+  transformer_heads: 8
+  mlp_dim: 1024
+  audio_pretrained: ""   # path to MobileNetV2.pth (PANNs AudioSet)
+  audio_teacher_ckpt: "" # path to trained CNN10 teacher checkpoint
+  video_teacher_ckpt: "" # path to trained S3D teacher checkpoint
+  uffia_ckpt_a: ""       # best audio checkpoint
+  uffia_ckpt_v: ""       # best video checkpoint
+  uffia_ckpt_av: ""      # best AV checkpoint
+
+training:
+  batch_size: 20       # paper: batch 20
+  max_epoch: 200       # paper: 200 epochs
+  learning_rate: 1.0e-4  # paper: lr 1e-4
+  seed: 42             # our repo standard
+  num_workers: 4
+  modality_drop_prob: 0.5   # p(use single modality)
+  audio_drop_prob: 0.5      # p(audio | single modality)
+  kd_temperature: 2.5       # paper: temperature 2.5
+  kd_alpha: 0.5             # loss = alpha*CE + (1-alpha)*KD
+
+teacher_training:
+  batch_size: 32
+  max_epoch: 50
+  learning_rate: 1.0e-4
+  seed: 42
+  num_workers: 4

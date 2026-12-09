@@ -29,3 +29,6 @@ Thumbs.db
 *.pth
 *.ckpt
 *.npy
+
+# Era 4 U-FFIA caches and checkpoints
+Era_4/results/checkpoints/
