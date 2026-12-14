@@ -1,0 +1,21 @@
+{
+  "checks": {
+    "feature_clip_ids": true,
+    "cvfai_scores": true,
+    "labels_splits_and_frame_counts": true,
+    "split_counts": true,
+    "reflection_thresholds": true,
+    "test_predictions": true,
+    "test_clip_ids_and_labels": true,
+    "classification_thresholds": true,
+    "accuracy_and_macro_f1": true,
+    "test_correlations": true,
+    "confusion_matrix": true
+  },
+  "passed": true,
+  "compared_clips": 1452,
+  "matching_cvfai_scores": 1452,
+  "max_cvfai_difference": 0.0,
+  "original_mean_feature_time_s": 1.0273443526170798,
+  "reproduced_mean_feature_time_s": 0.6787454545454544
+}
