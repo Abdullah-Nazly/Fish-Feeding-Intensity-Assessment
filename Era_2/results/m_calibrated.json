@@ -1,0 +1,16 @@
+{
+  "jan": {
+    "channel": "y_bg",
+    "m": 8,
+    "polarity": -1,
+    "separation_vu": 0.415,
+    "separation_y_bg": 12.83
+  },
+  "jun": {
+    "channel": "y_bg",
+    "m": 11,
+    "polarity": -1,
+    "separation_vu": 0.359,
+    "separation_y_bg": 12.82
+  }
+}
