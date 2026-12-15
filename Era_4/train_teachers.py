@@ -32,6 +32,10 @@ parser.add_argument("--data_root", default="")
 parser.add_argument("--cache_dir", default="")
 parser.add_argument("--ckpt_dir",  default="")
 parser.add_argument("--teacher",   choices=["audio", "video", "both"], default="both")
+parser.add_argument("--audio_teacher_pretrained", default="",
+                    help="PANNs AudioSet Cnn10 checkpoint (Cnn10_mAP=0.380.pth), as in the paper")
+parser.add_argument("--video_teacher_pretrained", default="",
+                    help="Kinetics-400 S3D checkpoint (S3D_kinetics400.pt), as in the paper")
 args = parser.parse_args()
 
 # ---------------------------------------------------------------------------
@@ -88,6 +92,39 @@ from uffia.model_zoo.S3D import S3D
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 logger.info(f"Device: {device}")
+
+
+# ---------------------------------------------------------------------------
+# Pretrained teacher weights (paper: CNN10 from AudioSet, S3D from Kinetics-400)
+# ---------------------------------------------------------------------------
+def load_pretrained(module, path, name):
+    """Copy every pretrained tensor whose name and shape match into module.
+    The 527-class (AudioSet) or 400-class (Kinetics) output layer does not match
+    our 4 classes and stays newly initialised; so do PANNs frontend layers."""
+    if not path:
+        logger.warning(f"{name}: no pretrained path given - training from random weights")
+        return
+    if not os.path.isfile(path):
+        logger.warning(f"{name}: pretrained file not found at {path} - training from random weights")
+        return
+    ck = torch.load(path, map_location="cpu", weights_only=False)
+    if isinstance(ck, dict):
+        state = ck.get("model", ck.get("state_dict", ck))
+    else:
+        state = ck
+    state = {(k[len("module."):] if k.startswith("module.") else k): v for k, v in state.items()}
+    own = module.state_dict()
+    keep = {k: v for k, v in state.items() if k in own and own[k].shape == v.shape}
+    module.load_state_dict(keep, strict=False)
+    not_loaded = [k for k in own if k not in keep]
+    logger.info(f"{name}: loaded {len(keep)}/{len(own)} tensors from {path}. "
+                f"Not loaded: {not_loaded[:6]}{' ...' if len(not_loaded) > 6 else ''}")
+    if len(keep) < len(own) // 2:
+        logger.warning(f"{name}: fewer than half the tensors matched - check the file")
+
+
+audio_teacher_pre = args.audio_teacher_pretrained or cfg.model.get("audio_teacher_pretrained", "")
+video_teacher_pre = args.video_teacher_pretrained or cfg.model.get("video_teacher_pretrained", "")
 
 
 # ---------------------------------------------------------------------------
@@ -199,7 +236,9 @@ def train_audio_teacher():
     )
     model = AudioModel_pre_Cnn10(
         frontend=frontend, backbone=PANNS_Cnn10(classes_num=num_classes)
-    ).to(device)
+    )
+    load_pretrained(model.audio_encoder, audio_teacher_pre, "CNN10 audio teacher")
+    model = model.to(device)
 
     def extract_audio(model, batch, device):
         wav    = batch["waveform"].to(device)
@@ -220,7 +259,9 @@ def train_video_teacher():
     logger.info("Training S3D Video Teacher")
     logger.info("=" * 60)
     train_loader, val_loader = make_loaders(num_frames=cfg.video.num_frames_teacher)
-    model = VideoModel_Pre_S3D(backbone=S3D(classes_num=num_classes)).to(device)
+    model = VideoModel_Pre_S3D(backbone=S3D(classes_num=num_classes))
+    load_pretrained(model.encoder, video_teacher_pre, "S3D video teacher")
+    model = model.to(device)
 
     def extract_video(model, batch, device):
         video  = batch["video_form"].to(device)
