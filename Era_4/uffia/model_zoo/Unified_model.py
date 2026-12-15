@@ -39,21 +39,19 @@ class FeedForward(nn.Module):
 
 
 class Attention(nn.Module):
+    """As in the original U-FFIA code: ONE to_qkv projection shared by self-attention
+    (audio-only, video-only) and audio-to-video cross-attention (audio-visual).
+    The shared weights are what makes the transformer "unified"."""
     def __init__(self, dim, heads=8, dim_head=64, dropout=0., cross_attention=False):
         super().__init__()
         inner_dim = dim_head * heads
         self.heads = heads
         self.scale = dim_head ** -0.5
-        self.cross_attention = cross_attention
 
         self.attend = nn.Softmax(dim=-1)
         self.dropout = nn.Dropout(dropout)
 
-        if self.cross_attention:
-            self.to_q = nn.Linear(dim, inner_dim, bias=False)
-            self.to_kv = nn.Linear(dim, inner_dim * 2, bias=False)
-        else:
-            self.to_qkv = nn.Linear(dim, inner_dim * 3, bias=False)
+        self.to_qkv = nn.Linear(dim, inner_dim * 3, bias=False)
 
         self.to_out = nn.Sequential(
             nn.Linear(inner_dim, dim),
@@ -61,10 +59,9 @@ class Attention(nn.Module):
         )
 
     def forward(self, x, context=None):
-        if self.cross_attention and context is not None:
+        if context is not None:
             return self._forward_cross_attention(x, context)
-        else:
-            return self._forward_self_attention(x)
+        return self._forward_self_attention(x)
 
     def _forward_self_attention(self, x):
         qkv = self.to_qkv(x).chunk(3, dim=-1)
@@ -76,24 +73,23 @@ class Attention(nn.Module):
 
         out = torch.matmul(attn, v)
         out = rearrange(out, 'b h n d -> b n (h d)')
-
         return self.to_out(out)
 
     def _forward_cross_attention(self, x, context):
-        q = self.to_q(x)
-        k, v = self.to_kv(context).chunk(2, dim=-1)
+        # queries from x (video tokens), keys and values from context (audio tokens)
+        q_x, _, _ = self.to_qkv(x).chunk(3, dim=-1)
+        _, k_c, v_c = self.to_qkv(context).chunk(3, dim=-1)
 
-        q = rearrange(q, 'b n (h d) -> b h n d', h=self.heads)
-        k = rearrange(k, 'b m (h d) -> b h m d', h=self.heads)
-        v = rearrange(v, 'b m (h d) -> b h m d', h=self.heads)
+        q_x = rearrange(q_x, 'b n (h d) -> b h n d', h=self.heads)
+        k_c = rearrange(k_c, 'b m (h d) -> b h m d', h=self.heads)
+        v_c = rearrange(v_c, 'b m (h d) -> b h m d', h=self.heads)
 
-        dots = torch.matmul(q, k.transpose(-1, -2)) * self.scale
+        dots = torch.matmul(q_x, k_c.transpose(-1, -2)) * self.scale
         attn = self.attend(dots)
         attn = self.dropout(attn)
 
-        out = torch.matmul(attn, v)
+        out = torch.matmul(attn, v_c)
         out = rearrange(out, 'b h n d -> b n (h d)')
-
         return self.to_out(out)
 
 
@@ -103,15 +99,13 @@ class Transformer(nn.Module):
         self.layers = nn.ModuleList([])
         for _ in range(depth):
             self.layers.append(nn.ModuleList([
-                PreNorm(dim, Attention(dim, heads=heads, dim_head=dim_head, dropout=dropout,
-                                      cross_attention=cross_attention)),
+                PreNorm(dim, Attention(dim, heads=heads, dim_head=dim_head, dropout=dropout)),
                 PreNorm(dim, FeedForward(dim, mlp_dim, dropout=dropout))
             ]))
-        self.cross_attention = cross_attention
 
     def forward(self, x, context=None):
         for attn, ff in self.layers:
-            if self.cross_attention and context is not None:
+            if context is not None:
                 x = attn(x, context=context) + x
             else:
                 x = attn(x) + x
@@ -168,8 +162,9 @@ class Unified_model(nn.Module):
         self.cls_token = nn.Parameter(torch.randn(1, 1, dim))
         self.dropout = nn.Dropout(emb_dropout)
 
-        self.transformer = Transformer(dim, depth, heads, dim_head, mlp_dim, dropout,
-                                       cross_attention=cross_attention)
+        self.transformer = Transformer(dim, depth, heads, dim_head, mlp_dim, dropout)
+        # one-layer video transformer applied before AV cross-attention (as in the original code)
+        self.transformer_v = Transformer(dim, 1, heads, dim_head, mlp_dim, dropout)
 
         self.pool = pool
         self.to_latent = nn.Identity()
@@ -232,6 +227,7 @@ class Unified_model(nn.Module):
             x_v = self.dropout(x_v)
             x_a = self.dropout(x_a)
 
+            x_v = self.transformer_v(x_v)
             x = self.transformer(x_v, x_a)
             x = x.mean(dim=1) if self.pool == 'mean' else x[:, 0]
             x = self.to_latent(x)
