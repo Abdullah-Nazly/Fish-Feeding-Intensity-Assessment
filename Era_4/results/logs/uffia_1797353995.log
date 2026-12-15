@@ -1,0 +1,28 @@
+2026-12-15 16:59:55,710 INFO Device: cuda
+2026-12-15 16:59:55,851 INFO NumExpr defaulting to 4 threads.
+2026-12-15 16:59:56,719 INFO Train batches: 50, Val batches: 11
+2026-12-15 17:00:11,151 INFO Student parameters: 28,229,072
+2026-12-15 17:00:11,206 INFO Loaded PANNs MobileNetV2 from /kaggle/temp/inputs/MobileNetV2.pth. Missing keys: 2, Unexpected: 0
+2026-12-15 17:00:12,535 INFO Loaded audio teacher from /kaggle/working/era4_checkpoints/audio_teacher_best.pt
+2026-12-15 17:00:12,929 INFO Loaded video teacher from /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 17:00:14,236 INFO Starting training from epoch 1 / 200
+2026-12-15 17:00:49,320 INFO Epoch 1 loss: 1.5757
+2026-12-15 17:00:58,212 INFO   val a=0.3578 v=0.2523 av=0.3945
+2026-12-15 17:01:37,007 INFO Epoch 2 loss: 1.1285
+2026-12-15 17:01:47,073 INFO   val a=0.4083 v=0.3073 av=0.4083
+2026-12-15 17:02:25,000 INFO Epoch 3 loss: 1.0677
+2026-12-15 17:02:34,518 INFO   val a=0.3945 v=0.3028 av=0.3761
+2026-12-15 17:03:12,485 INFO Epoch 4 loss: 1.0282
+2026-12-15 17:03:22,255 INFO   val a=0.3761 v=0.2569 av=0.4083
+2026-12-15 17:03:56,557 INFO Epoch 5 loss: 1.0581
+2026-12-15 17:04:06,137 INFO   val a=0.4037 v=0.2523 av=0.3807
+2026-12-15 17:04:45,627 INFO Epoch 6 loss: 0.9896
+2026-12-15 17:04:55,322 INFO   val a=0.4083 v=0.2431 av=0.3945
+2026-12-15 17:05:37,665 INFO Epoch 7 loss: 0.9272
+2026-12-15 17:05:47,329 INFO   val a=0.3899 v=0.3165 av=0.3624
+2026-12-15 17:06:16,874 INFO Epoch 8 loss: 0.9294
+2026-12-15 17:06:26,608 INFO   val a=0.4174 v=0.2431 av=0.4220
+2026-12-15 17:07:08,734 INFO Epoch 9 loss: 0.9727
+2026-12-15 17:07:18,363 INFO   val a=0.4083 v=0.2936 av=0.3991
+2026-12-15 17:07:53,235 INFO Epoch 10 loss: 0.9293
+2026-12-15 17:08:02,921 INFO   val a=0.3945 v=0.3303 av=0.3945
