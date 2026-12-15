@@ -24,6 +24,9 @@ import logging
 import time
 from pathlib import Path
 
+# Reduce GPU memory fragmentation on the 15 GB Colab T4 (must be set before CUDA starts)
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -153,8 +156,11 @@ if audio_pretrained and os.path.isfile(audio_pretrained):
     state = ckpt.get("model", ckpt)
     # Drop output head and frontend layers (shapes don't match our config)
     skip = {"fc_audioset", "bn0", "spectrogram_extractor", "logmel_extractor"}
+    own = model.MV2.state_dict()
+    # keep only tensors whose name and shape match (a shape mismatch would crash load_state_dict)
     filtered = {k: v for k, v in state.items()
-                if not any(k.startswith(s) or s in k for s in skip)}
+                if not any(k.startswith(s) or s in k for s in skip)
+                and k in own and own[k].shape == v.shape}
     missing, unexpected = model.MV2.load_state_dict(filtered, strict=False)
     logger.info(f"Loaded PANNs MobileNetV2 from {audio_pretrained}. "
                 f"Missing keys: {len(missing)}, Unexpected: {len(unexpected)}")
@@ -301,7 +307,8 @@ for epoch in range(start_epoch, max_epoch):
             if audio_drop_prob < audio_dropout:
                 # Video-only branch — teacher receives its own frame count (Bug fix: frame mismatch)
                 video_output = model(None, video_form, "v")
-                with torch.no_grad():  # Bug fix #5: teacher under no_grad
+                # teacher under no_grad, in half precision to save GPU memory (S3D, 16 frames)
+                with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16, enabled=(device == "cuda")):
                     teacher_out = Pre_VideoModel(video_form_teacher)
                     if isinstance(teacher_out, dict):
                         teacher_logits = teacher_out["clipwise_output"]
@@ -309,7 +316,7 @@ for epoch in range(start_epoch, max_epoch):
                         teacher_logits = teacher_out[0]
                     else:
                         teacher_logits = teacher_out
-                kl   = kd_loss(video_output["clipwise_output"], teacher_logits, kd_temperature)
+                kl   = kd_loss(video_output["clipwise_output"], teacher_logits.float(), kd_temperature)
                 ce   = loss_func(video_output, {"target": target})
                 loss = kd_alpha * ce + (1 - kd_alpha) * kl
             else:
@@ -365,8 +372,8 @@ for epoch in range(start_epoch, max_epoch):
                     "val_acc": val_acc_av},
                    os.path.join(ckpt_dir, "av_best.pt"))
 
-    # Save last checkpoint for resume (every 10 epochs and at the final epoch)
-    if (epoch + 1) % 10 == 0 or epoch == max_epoch - 1:
+    # Save last checkpoint for resume every epoch, so a Colab disconnect loses at most one epoch
+    if True:
         torch.save({
             "model":           model.state_dict(),
             "opt":             optimizer.state_dict(),

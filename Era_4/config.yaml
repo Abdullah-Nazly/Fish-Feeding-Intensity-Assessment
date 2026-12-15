@@ -42,7 +42,7 @@ training:
   max_epoch: 200       # paper: 200 epochs
   learning_rate: 1.0e-4  # paper: lr 1e-4
   seed: 42             # our repo standard
-  num_workers: 4
+  num_workers: 2       # Colab has 2 CPUs
   modality_drop_prob: 0.5   # p(use single modality)
   audio_drop_prob: 0.5      # p(audio | single modality)
   kd_temperature: 2.5       # paper: temperature 2.5
