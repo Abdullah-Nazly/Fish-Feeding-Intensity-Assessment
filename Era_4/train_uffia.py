@@ -71,6 +71,7 @@ modality_dropout   = cfg.training.modality_drop_prob
 audio_dropout      = cfg.training.audio_drop_prob
 kd_temperature     = cfg.training.kd_temperature
 kd_alpha           = cfg.training.kd_alpha
+save_every         = cfg.training.get("save_every", 10)
 num_classes        = cfg.model.num_classes
 num_frames_student = cfg.video.num_frames_student
 num_frames_teacher = cfg.video.num_frames_teacher
@@ -372,8 +373,9 @@ for epoch in range(start_epoch, max_epoch):
                     "val_acc": val_acc_av},
                    os.path.join(ckpt_dir, "av_best.pt"))
 
-    # Save last checkpoint for resume every epoch, so a Colab disconnect loses at most one epoch
-    if True:
+    # Save last checkpoint for resume every `save_every` epochs and at the final epoch.
+    # It overwrites the same file (uffia_last.pt) each time.
+    if (epoch + 1) % save_every == 0 or epoch == max_epoch - 1:
         torch.save({
             "model":           model.state_dict(),
             "opt":             optimizer.state_dict(),

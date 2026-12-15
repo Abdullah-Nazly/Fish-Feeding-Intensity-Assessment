@@ -47,6 +47,7 @@ training:
   audio_drop_prob: 0.5      # p(audio | single modality)
   kd_temperature: 2.5       # paper: temperature 2.5
   kd_alpha: 0.5             # loss = alpha*CE + (1-alpha)*KD
+  save_every: 10            # resume checkpoint every N epochs (overwrites uffia_last.pt)
 
 teacher_training:
   batch_size: 32
