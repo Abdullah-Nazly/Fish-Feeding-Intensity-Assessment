@@ -33,6 +33,8 @@ class VideoModel_Pre_S3D(nn.Module):
         Input: (batch_size, T, C, H, W) — frames in time-first format
         S3D.forward() does its own transpose to (B, C, T, H, W) internally.
         """
-        clipwise_output = self.encoder(input)
+        out = self.encoder(input)
+        # S3D.forward returns (logits, video_embed); keep only the logits
+        clipwise_output = out[0] if isinstance(out, tuple) else out
         output_dict = {'clipwise_output': clipwise_output}
         return output_dict
