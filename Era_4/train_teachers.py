@@ -130,12 +130,13 @@ video_teacher_pre = args.video_teacher_pretrained or cfg.model.get("video_teache
 # ---------------------------------------------------------------------------
 # Data loaders
 # ---------------------------------------------------------------------------
-def make_loaders(num_frames):
+def make_loaders(num_frames, bs=None):
+    bs = bs or batch_size
     train_loader = get_dataloader(split_csv, "train", repo_root, cache_dir,
-                                  batch_size=batch_size, num_frames=num_frames,
+                                  batch_size=bs, num_frames=num_frames,
                                   num_workers=num_workers, drop_last=True)
     val_loader   = get_dataloader(split_csv, "val",   repo_root, cache_dir,
-                                  batch_size=batch_size, num_frames=num_frames,
+                                  batch_size=bs, num_frames=num_frames,
                                   num_workers=num_workers)
     return train_loader, val_loader
 
@@ -228,7 +229,10 @@ def train_audio_teacher():
     logger.info("=" * 60)
     logger.info("Training CNN10 Audio Teacher")
     logger.info("=" * 60)
-    train_loader, val_loader = make_loaders(num_frames=cfg.video.num_frames_teacher)
+    # S3D on 16 frames x 224 px does not fit a 16 GB T4 at batch 32 (CUDA OOM)
+    video_bs = cfg.teacher_training.get("video_batch_size", batch_size)
+    logger.info(f"S3D batch size: {video_bs}")
+    train_loader, val_loader = make_loaders(num_frames=cfg.video.num_frames_teacher, bs=video_bs)
     frontend = Audio_Frontend(
         sample_rate=cfg.audio.sample_rate, window_size=cfg.audio.window_size,
         hop_size=cfg.audio.hop_size,       mel_bins=cfg.audio.mel_bins,
@@ -258,7 +262,10 @@ def train_video_teacher():
     logger.info("=" * 60)
     logger.info("Training S3D Video Teacher")
     logger.info("=" * 60)
-    train_loader, val_loader = make_loaders(num_frames=cfg.video.num_frames_teacher)
+    # S3D on 16 frames x 224 px does not fit a 16 GB T4 at batch 32 (CUDA OOM)
+    video_bs = cfg.teacher_training.get("video_batch_size", batch_size)
+    logger.info(f"S3D batch size: {video_bs}")
+    train_loader, val_loader = make_loaders(num_frames=cfg.video.num_frames_teacher, bs=video_bs)
     model = VideoModel_Pre_S3D(backbone=S3D(classes_num=num_classes))
     load_pretrained(model.encoder, video_teacher_pre, "S3D video teacher")
     model = model.to(device)

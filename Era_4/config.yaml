@@ -50,7 +50,8 @@ training:
 
 teacher_training:
   batch_size: 32
+  video_batch_size: 8    # S3D (16 frames, 224 px) runs out of memory on a T4 at 32
   max_epoch: 50
   learning_rate: 1.0e-4
   seed: 42
-  num_workers: 4
+  num_workers: 2         # Colab has 2 CPUs
