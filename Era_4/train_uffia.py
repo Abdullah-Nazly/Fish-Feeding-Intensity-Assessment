@@ -275,9 +275,9 @@ if os.path.exists(LAST_CKPT):
     best_epoch_video = ck["best_epoch_video"]
     best_epoch_av    = ck["best_epoch_av"]
     np.random.set_state(ck["np_rng"])
-    torch.set_rng_state(ck["torch_rng"])
+    torch.set_rng_state(ck["torch_rng"].cpu())
     if device == "cuda" and ck.get("cuda_rng") is not None:
-        torch.cuda.set_rng_state(ck["cuda_rng"])
+        torch.cuda.set_rng_state(ck["cuda_rng"].cpu())
     logger.info(f"Resuming from epoch {start_epoch} "
                 f"(best a={best_acc_audio:.4f} v={best_acc_video:.4f} av={best_acc_av:.4f})")
 
