@@ -83,7 +83,7 @@ model = Unified_Model(
 # ---------------------------------------------------------------------------
 test_loader = get_dataloader(split_csv, "test", repo_root, cache_dir,
                              batch_size=batch_size, num_frames=num_frames_student,
-                             num_workers=4, shuffle=False)
+                             num_workers=2, shuffle=False)
 
 # ---------------------------------------------------------------------------
 # Inference helper
@@ -134,10 +134,10 @@ for modality, (default_name, override_ckpt) in ckpt_map.items():
 
     pred_df = pd.DataFrame({
         "clip_id":   clip_ids,
-        "true":      [CLASSES[t] for t in trues],
-        "pred":      [CLASSES[p] for p in preds],
-        "true_idx":  trues,
-        "pred_idx":  preds,
+        "true":       trues,          # integer labels in CLASSES order, as common/evaluate.py expects
+        "pred":       preds,
+        "true_label": [CLASSES[t] for t in trues],
+        "pred_label": [CLASSES[p] for p in preds],
     })
     pred_path = os.path.join(results_dir, f"predictions_{modality}.csv")
     pred_df.to_csv(pred_path, index=False)
