@@ -151,19 +151,18 @@ class Unified_model(nn.Module):
             nn.LayerNorm(dim),
         )
 
+        # Audio tokens come from MobileNetV2 (PANNs, AudioSet): (B, T, 1024), T = 4 for a 2-s clip.
+        # The original code used a 512-wide custom encoder with 4 tokens; the width is 1024 here.
         self.to_patch_embedding_a = nn.Sequential(
-            nn.LayerNorm(512),
-            nn.Linear(512, dim),
+            nn.LayerNorm(1024),
+            nn.Linear(1024, dim),
             nn.LayerNorm(dim),
         )
-        # audio produces 8 tokens (from MobileNetV2 audio_embed shape B, 8, 1024 -> after fc1 -> 512)
-        # Actually MobileNetV2 produces audio_embed shape [B, T*M, 1024]; T*M depends on input size.
-        # For 128000 samples at 64kHz (2s), mel spec is (128, 128) → features [B, 14, 1024].
-        # We use 8 as default; if mismatch occurs, pos_embedding_a is sized flexibly.
-        num_patches_av = 8 + num_patches_v
+        max_audio_tokens = 16   # room for longer clips; only the first T+1 positions are used
+        num_patches_av = max_audio_tokens + num_patches_v
 
         self.pos_embedding_v = nn.Parameter(torch.randn(1, num_patches_v + 1, dim))
-        self.pos_embedding_a = nn.Parameter(torch.randn(1, 8 + 1, dim))
+        self.pos_embedding_a = nn.Parameter(torch.randn(1, max_audio_tokens + 1, dim))
         self.pos_embedding_av = nn.Parameter(torch.randn(1, num_patches_av + 1, dim))
 
         self.cls_token = nn.Parameter(torch.randn(1, 1, dim))

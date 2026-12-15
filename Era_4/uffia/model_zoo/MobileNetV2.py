@@ -82,10 +82,10 @@ class MobileNetV2(nn.Module):
         """
         Input: (batch_size, 1, time_steps, mel_bins)"""  # (128, 1, 251, 64)
         x = self.features(x)  # (128, 1280, 7, 2)
-        x1 = x.transpose(3, 1)
-        x1 = self.fc1(x1)
-        B, T, M, C = x1.size()
-        audio_embed = x1.reshape(B, T*M, C)  # (128, 14, 1024)
+        # One token per time step: average over the mel axis, as the original U-FFIA
+        # audio encoder (Cnn14_mobilev2) does. 2-s clip -> (B, 1280, 4, 4) -> (B, 4, 1024).
+        x1 = torch.mean(x, dim=3).transpose(1, 2)   # (B, T, 1280)
+        audio_embed = self.fc1(x1)                  # (B, T, 1024)
         audio_logits = F.avg_pool2d(audio_embed, (audio_embed.size(1), 1))
         x = torch.mean(x, dim=3)  # (128, 1280, 7)
         (x1, _) = torch.max(x, dim=2)  # x1 (128,1280)
