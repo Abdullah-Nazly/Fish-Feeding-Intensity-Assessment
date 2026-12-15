@@ -1,53 +1,91 @@
-# Method 2: CVFAI (Liu et al., 2014) — reflection handling and evaluation
+# Era 2 – Method 2: CVFAI (Liu et al., 2014) on AFFIA3K
 
-Pipeline (Nethma): `Era_2/extract_features.py`
-Reflection handling (step 5) and evaluation (step 7) (Danishya): this folder and the
-reflection functions in `extract_features.py`.
+## What we did
 
-## How to run (from the repo root)
+We reproduced the computer-vision feeding activity index (CVFAI) of
+Liu et al. (2014), *Aquacultural Engineering* 60, 20–27, on AFFIA3K.
+CVFAI measures how much the picture changes between frames: more fish
+movement means stronger feeding.
 
-```bash
-# 1. Calibrate α on train clips (run once; produces alpha_calibrated.json)
-python Era_2/calibrate_alpha.py --data-root <video folder>
+- Used **all 3,000 AFFIA3K video clips** (750 per class). Video only, no audio.
+- Used **no train/test split**: like Liu, nothing is learned, so every clip is
+  processed and compared with its label.
+- Kept Liu's pipeline: 15 fps, background suppression (Eq. 5), sum of frame
+  differences (Eq. 1), × ω ÷ image size (Eq. 3), glare repair, mean per clip (Eq. 4).
+- **Changed the background step.** Liu's V − U − 5 works on his blue-lined tank;
+  on AFFIA3K's white tank it removed the fish. We use brightness minus the
+  clip's static background instead, with m set per camera setup
+  (m = 8 January, 11 June). Fish separation improved from 0.4 to 12.8.
+- Compared CVFAI with the AFFIA3K labels (None = 0 … Strong = 3) in place of
+  Liu's manual score MOFAI, with a line fit and R², as in Liu's Fig. 10.
+- Did not apply Liu's glare threshold (α) or overlap coefficient (ω): both were
+  tuned for Liu's tank, and AFFIA3K has no fish counts. Both can be calibrated
+  later with `calibrate.py`.
 
-# 2. Per-clip CVFAI with calibrated reflection correction
-python Era_2/extract_features.py --data-root <video folder> \
-    --reflection-mode calibrated \
-    --alpha-json Era_2/results/alpha_calibrated.json \
-    --out Era_2/results/cvfai_per_clip.csv
+## Files
 
-# 3. Evaluation: correlation, thresholds on train, test predictions
-python Era_2/evaluate_cvfai.py
+| File | What it does |
+|---|---|
+| `build_video_index.py` | Lists every video clip in the class folders and their recording sub-folders |
+| `calibrate.py` | Sets the tank-specific values: background offset **m** (automatic); optionally glare threshold **α** and the overlap line for **ω** (need hand labels) |
+| `common.py` | Shared functions used by `calibrate.py` (not run directly) |
+| `extract_features.py` | Computes one CVFAI per clip |
+| `check.py` | Compares CVFAI with the labels: line fit and R² per clip and per recording, CVFAI per class |
+| `evaluate_cvfai.py` | Optional: team comparison on the shared 1,452 clips with the team split |
 
-# (Optional) Reflection diagnostic on a few clips per class
-python Era_2/check_reflections.py --data-root <video folder> --per-class 3
+## How to run (Google Colab, from the repo root)
+
+```python
+from google.colab import drive; drive.mount('/content/drive')
+%cd <repo folder on Drive>
+!pip install -q opencv-python scipy pandas scikit-learn matplotlib
+V = "<path to Fish_video_dataset>"
 ```
 
-## Reflection handling (Section 2.4 of the paper)
+```python
+!python Era_2/calibrate.py alpha-export --index data/era2_index_video.csv --split none   # label 'reflection' 1/0
+!python Era_2/calibrate.py alpha-fit
+!python Era_2/calibrate.py omega-export --index data/index_video.csv --split none   # fill 'visible_fish'
+!python Era_2/calibrate.py omega-fit --n-total <fish in tank>
+```
 
-Implemented as published: 5x5 Sobel on the red channel, threshold 0.15, region filling,
-frame flagged if the filled area exceeds 0.014 of the image; flagged CVFAI_f values are
-interpolated, not dropped (`--reflection-mode paper`).
+## Outputs
 
-On AFFIA3K it cannot be used:
+| File | Shows |
+|---|---|
+| `data/index_video.csv` | The 3,000 clips: clip_id, video path, label |
+| `results/m_calibrated.json` | Background setting per camera setup (channel, sign, m) |
+| `results/m_check_jan.png`, `m_check_jun.png` | Grey frame \| Liu's V − U − 5 \| our setting (bright fish on black) |
+| `results/cvfai_all_video.csv` | One row per clip: CVFAI, label, setup, recording, original fps, frames used, ω, glare pairs |
+| `results/liu_check.json` | R², Pearson r, Spearman ρ per clip and per recording; CVFAI per class; Kruskal–Wallis test |
+| `results/liu_check.png` | CVFAI box plot per class; recordings vs label with fitted line (like Liu's Fig. 10) |
+| `results/liu_check_clips.csv` | Clip table used for the check |
 
-| Setting | Frames flagged | What it detects |
-|---|---|---|
-| `paper` (as published) | 100% (12-clip check) | Central cylinder, tank rim, timestamp |
-| `static_removed` (edges present in >= 50% of a clip's frames removed), per-frame scaling | 85.5% (12-clip check) | Fish motion; rises with feeding class |
-| `static_removed`, fixed scaling | 0% Jan sessions; 84% overall (1,074 of 1,452 clips fully flagged) | Fish bodies against the pale floor (June sessions) |
+## Results (3,000 clips, no α or ω correction)
 
-No water-surface reflections are visible in either camera setup. Applying the correction
-would either change nothing (all frames flagged) or interpolate away real fish motion, so
-the final setting is `--reflection-mode none`. Evidence: `Era_2/results/reflection_example.png`,
-`reflection_example_june.png`, `reflection_diagnostic.csv`.
+| | R² | Pearson r | Spearman ρ | n |
+|---|---|---|---|---|
+| Per clip | 0.22 | 0.46 | 0.42 | 3,000 |
+| Per recording | 0.32 | 0.57 | 0.50 | 100 |
+| Liu et al. (2014), vs MOFAI | 0.92 | – | – | 25 |
 
-## Evaluation (group's addition)
+Median CVFAI: None 2.36, Weak 2.43, Medium 2.73, Strong 3.91
+(Kruskal–Wallis H = 569, p < 0.001). CVFAI rises with feeding intensity and
+separates Strong clearly; None and Weak overlap.
 
-Labels coded none=0, weak=1, middle=2, strong=3. Three ordered thresholds chosen on the
-training clips only (maximum macro F1 over a quantile grid); test clips predicted once.
-The validation split is not used, as there is nothing else to tune.
 
-Test set (218 clips): Spearman rho = 0.30 (p < 0.001), Pearson r = 0.11 (p = 0.10),
-accuracy 32.6%, macro F1 0.33 (chance 0.25). Liu et al. reported r = 0.9195 on their own tank.
-Full output: `Era_2/results/summary.json`; predictions: `Era_2/results/predictions.csv`.
+Glare (α) and overlap (ω): why they were not applied
+
+What they are.
+
+α is a cut-off: if bright reflection edges cover more than α of a frame, that frame is treated as glare and its score is rebuilt from its neighbours. Liu set α = 0.014 by looking at over 4,000 frames of his tank.
+ω boosts the score when fish hide behind each other: ω = 2 × (all fish) ÷ (visible fish in two frames). Liu used his 25 fish and a line from 75 images he counted by hand.
+
+Why we left them out.
+
+They are tank-specific, not fixed constants. Liu's α = 0.014 flagged almost every AFFIA3K frame, because the tank rim and central cylinder have strong edges in every frame.
+AFFIA3K has no fish counts, so ω cannot be set without counting fish by hand.
+Steady reflections are already removed: our background step subtracts everything that does not move during a clip (rim, cylinder, fixed glare).
+The pipeline is unchanged: both steps are in the code, set to "no correction" (no glare frames, ω = 1). They can be switched on with calibrate.py alpha-export / alpha-fit and omega-export / omega-fit, using Liu's own procedure on hand-labelled frames.
+
+Possible effect. Without ω, movement hidden by overlapping fish is missed, which may lower Strong scores. Without α, flickering glare counts as movement, which may raise some scores.
