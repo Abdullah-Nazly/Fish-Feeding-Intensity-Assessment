@@ -29,6 +29,8 @@ model:
   transformer_heads: 8
   mlp_dim: 1024
   audio_pretrained: ""   # path to MobileNetV2.pth (PANNs AudioSet)
+  audio_teacher_pretrained: "" # PANNs AudioSet Cnn10_mAP=0.380.pth (teacher starting point)
+  video_teacher_pretrained: "" # Kinetics-400 S3D_kinetics400.pt (teacher starting point)
   audio_teacher_ckpt: "" # path to trained CNN10 teacher checkpoint
   video_teacher_ckpt: "" # path to trained S3D teacher checkpoint
   uffia_ckpt_a: ""       # best audio checkpoint
