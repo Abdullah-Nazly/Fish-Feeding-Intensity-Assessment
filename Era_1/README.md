@@ -1,49 +1,38 @@
-# Era 1: Historic Method 1, acoustic detector (Mallekh et al., 2003)
+# Era 1: Mallekh et al. (2003) acoustic feeding detector on AFFIA3K
 
-Paper: Mallekh et al. (2003) An acoustic detector of turbot feeding activity. *Aquaculture*. (P004, bib key `mallekh2003`; builds on Lagardère and Mallekh, 2000, P001.)
+Paper: Mallekh, R., Lagardère, J.P., Eneau, J.P. and Cloutour, C. (2003) An acoustic detector of turbot feeding activity. *Aquaculture*, 221(1–4), pp. 481–489. doi:10.1016/S0044-8486(03)00074-7 (bib key `mallekh2003`, P004).
 
-## Idea
-Feeding turbot make sounds while they snap at pellets. In the 6–8 kHz band these stand out from farm noise (about 15 dB, from P001). The detector filters the hydrophone signal to that band and subtracts the background noise measured before feeding. The variance of what remains is the "instantaneous feeding activity". Its integral over a feeding sequence, A, rose linearly with the pellets eaten (A = 11.08 + 0.109 Np, r² = 0.832, n = 75).
+## What the paper does
+A hydrophone records the tank. The sound is filtered to the 6–8 kHz band, where feeding sounds stand out. The variance of the filtered signal is the "instantaneous feeding activity", and the background noise measured before feeding is subtracted. The area under the activity curve over a feeding sequence is the feeding activity **A**. The paper then fits a least-squares line between A and the pellets delivered: A = 11.08 + 0.109 Np, r² = 0.832, n = 75, P < 0.001. **There is no classifier.**
 
-## Pipeline: paper vs this code
-| Step | Paper (section) | This code | Same / adapted |
-|---|---|---|---|
-| 0 | Acquisition: "all acoustic energy from 0.1 to 10 kHz" (Table 1) | Low-pass at 10 kHz, then resample from 256 kHz to 24 kHz | Same band; the working rate is our choice (the DSP rate is not given) |
-| 1 | 60 Hz high-pass "to increase the rejection of the very low frequencies" (2.1.1) | 2nd-order Butterworth high-pass, 60 Hz (filter type not given) | Same |
-| 2 | Elliptic IIR band-pass 6–8 kHz, −40 dB between 5–6 and 8–9 kHz (2.1.1, Table 1) | Elliptic band-pass designed with `ellipord`: pass 6–8 kHz, stop below 5 and above 9 kHz at −40 dB, run causally like the real-time DSP | Same |
-| 3 | Variance of the filtered signal = instantaneous feeding activity (2.1.2) | Variance per 23.4 ms window (64 values = the paper's 1.5 s delay, 2.3) | Same; the window length is derived from the paper |
-| 4 | Background noise measured just before feeding, subtracted (2.1.1, 2.3) | Median variance of the training "None" clips, subtracted; negative values set to 0, as the paper's graph (Fig. 1) never goes below 0 | **Adapted**: AFFIA3K clips have no pre-feeding part |
-| 5 | 64-value moving average for the display (2.3) | Used for the activity-graph figure only | Same |
-| 6 | A = ∫ variance dt over the feeding sequence (2.2.2) | A = sum of (variance − background) × 23.4 ms over the 2 s clip | Same |
-| 7 | Least-squares line A vs pellets (r² = 0.832); a "threshold level" for control proposed as future work (4.3) | (a) r² and Spearman of A against class 0–3; (b) three threshold levels on A, fitted on training clips → None/Weak/Medium/Strong | **Adapted**: AFFIA3K has classes, not pellet counts |
+## What this code does
+It is the same analysis on all AFFIA3K audio clips, with no training, no thresholds and no train/test split.
 
-Not reproduced: the 4 s cumulative-sum plateau analysis (Fig. 3) needs whole meals, and our clips are 2 s long. Two inconsistencies in the paper: it says 6–9 kHz once (2.1.2) but 6–8 kHz everywhere else, and it calls the processed signal a "ratio" in 4.2 but a subtraction in the method (2.1.1, 2.3). We follow the method section: 6–8 kHz with subtraction.
+| Step | Paper | This code |
+|---|---|---|
+| Acquisition | 0.1–10 kHz (Table 1) | low-pass 10 kHz, resample to 24 kHz |
+| Filtering | 60 Hz high-pass + elliptic band-pass 6–8 kHz, −40 dB at 5–6 and 8–9 kHz (2.1.1) | same |
+| Activity | signal variance = instantaneous feeding activity (2.1.2) | variance per 23.4 ms window (64 values = 1.5 s, 2.3) |
+| Background | measured just before feeding, subtracted (2.1.1, 2.3) | median variance of the None clips (fish not eating), subtracted; negatives set to 0 as in Fig. 1. **Adapted:** AFFIA3K has no pre-feeding recording |
+| Feeding activity A | area under the activity graph (2.2.2) | same, over each 2 s clip |
+| Analysis | least-squares line A vs pellets, r², P (2.2.2) | least-squares line A vs intensity level (None 0, Weak 1, Medium 2, Strong 3), r, r², P, 95% CI. **Adapted:** AFFIA3K has levels, not pellet counts. Spearman ρ and Kruskal–Wallis added because level is ordinal |
 
-Only training clips set the background and the thresholds. The test clips are used once, in `evaluate_mallekh.py`.
+## Data
+- `Research_Trends/Fish_feeding_sounds/`: **1,501 hydrophone clips** (none 376, weak 378, middle 370, strong 377), 2 s, 256 kHz, mono .wav. This is the sensor the paper used, so it is the main analysis.
+- The 3,000 videos in `Research_Trends/Fish_video_dataset/` carry no usable sound, so they are not used.
 
-## Run (Colab, from the repo root, Drive mounted)
+## Run (Colab, Drive mounted, from the repo root)
 ```bash
 pip install -q scipy matplotlib
-python Era_1/check_band.py                # optional: spectrum per class, band shaded
-python Era_1/extract_features.py          # steps 1-3 (add --limit 5 for a quick test)
-python Era_1/calibrate_thresholds.py      # steps 4-7 on training clips
-python Era_1/evaluate_mallekh.py          # test metrics and figures
-# P001 band as a check:
-python Era_1/extract_features.py --band 7000,10000 --tag band7to10
-python Era_1/calibrate_thresholds.py --tag band7to10
-python Era_1/evaluate_mallekh.py --tag band7to10
+python Era_1/mallekh2003_correlation.py --audio-root "/content/drive/MyDrive/Research_Trends/Fish_feeding_sounds" --limit 20   # quick test
+python Era_1/mallekh2003_correlation.py --audio-root "/content/drive/MyDrive/Research_Trends/Fish_feeding_sounds"
 ```
-Audio comes from `MyDrive/Research_Trends/Fish_feeding_sounds/<class>/...`. The laptop paths in `data/index.csv` are mapped there automatically; change this with `--data-root` and `--marker`.
 
 ## Outputs (`Era_1/results/`)
-- `m1_results.json`: test macro F1, accuracy, per-class F1, confusion matrix, R² and Spearman (activity vs class), time per clip
-- `m1_predictions.csv`: clip_id, y_true, y_pred (test clips)
-- `m1_features.csv`, `calibration.json`
-- Figures: `m1_band_spectrum.png`, `m1_activity_by_class.png`, `m1_activity_graph.png` (like the paper's Fig. 1), `m1_confusion.png`
-- `window_variance.npz` is an intermediate file and does not need to be committed.
+- `correlation_results.json`: regression line, r, r², P, Spearman, Kruskal–Wallis, mean A per class, time per clip
+- `clip_activity.csv`: A for every clip
+- `fig_A_vs_level.png/.pdf`: A against feeding level, with the line and class means ± 2 SE (like the paper's Fig. 2)
+- `fig_activity_example.png/.pdf`: instantaneous activity of a typical Strong and None clip (like Fig. 1)
 
 ## Results
-_Fill in after the full run: test macro F1, accuracy, per-class F1, R², time per clip, and both bands._
-
-## Limitations
-One number (A) must separate four classes, so Weak and Medium are expected to overlap. The background is estimated from other clips, not from the same tank just before feeding. The paper also lists hydrophone contact and oxygen micro-bubbles as noise sources (4.2). Thresholds depend on the hydrophone gain and the farm.
+_Fill in after the run: n, equation, r², P, Spearman ρ._
