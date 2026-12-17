@@ -1,0 +1,13 @@
+{
+  "protocol": "session",
+  "seed": 42,
+  "batch_size": 300,
+  "lr": 0.001,
+  "sr": 128000,
+  "fft": 2048,
+  "hop": 1024,
+  "mel": 64,
+  "fmin": 50,
+  "split_sha256": "96b8c6e4076034a4775b632acf0d1fe3d04b9e8f946f4dc437b74947986bf919",
+  "implementation": "cnn6-logmel-v1"
+}
