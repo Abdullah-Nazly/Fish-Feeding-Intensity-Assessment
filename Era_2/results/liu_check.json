@@ -1,0 +1,129 @@
+{
+  "clips": 3000,
+  "recordings": 100,
+  "recordings_with_more_than_one_label": 0,
+  "setup_medians": {
+    "jan": 2.089418,
+    "jun": 2.7276
+  },
+  "raw_cvfai": {
+    "per_clip": {
+      "label = a*CVFAI + b": {
+        "a": 0.3691,
+        "b": 0.3962
+      },
+      "R2": 0.209,
+      "pearson_r": 0.4572,
+      "p_value": 6.9104615287436984e-155,
+      "spearman_rho": 0.4125,
+      "n": 3000
+    },
+    "per_recording": {
+      "label = a*CVFAI + b": {
+        "a": 0.6752,
+        "b": -0.431
+      },
+      "R2": 0.3126,
+      "pearson_r": 0.5591,
+      "p_value": 1.483827321063621e-09,
+      "spearman_rho": 0.4924,
+      "n": 100
+    },
+    "per_class": {
+      "by_class": {
+        "None": {
+          "n": 750,
+          "mean": 2.392,
+          "median": 2.3605,
+          "sd": 0.9269
+        },
+        "Weak": {
+          "n": 750,
+          "mean": 2.5426,
+          "median": 2.4292,
+          "sd": 0.7553
+        },
+        "Medium": {
+          "n": 750,
+          "mean": 2.8511,
+          "median": 2.7345,
+          "sd": 0.8487
+        },
+        "Strong": {
+          "n": 750,
+          "mean": 4.1772,
+          "median": 3.9075,
+          "sd": 1.8828
+        }
+      },
+      "kruskal_wallis": {
+        "H": 568.59,
+        "p": 6.492381189125365e-123
+      }
+    }
+  },
+  "setup_normalised_cvfai": {
+    "per_clip": {
+      "label = a*CVFAI + b": {
+        "a": 1.0132,
+        "b": 0.3785
+      },
+      "R2": 0.2151,
+      "pearson_r": 0.4638,
+      "p_value": 6.150353417194083e-160,
+      "spearman_rho": 0.4186,
+      "n": 3000
+    },
+    "per_recording": {
+      "label = a*CVFAI + b": {
+        "a": 1.8306,
+        "b": -0.4379
+      },
+      "R2": 0.3196,
+      "pearson_r": 0.5653,
+      "p_value": 8.919038019021111e-10,
+      "spearman_rho": 0.5001,
+      "n": 100
+    },
+    "per_class": {
+      "by_class": {
+        "None": {
+          "n": 750,
+          "mean": 0.8811,
+          "median": 0.8654,
+          "sd": 0.3343
+        },
+        "Weak": {
+          "n": 750,
+          "mean": 0.9404,
+          "median": 0.8997,
+          "sd": 0.2724
+        },
+        "Medium": {
+          "n": 750,
+          "mean": 1.0558,
+          "median": 1.0255,
+          "sd": 0.3098
+        },
+        "Strong": {
+          "n": 750,
+          "mean": 1.5504,
+          "median": 1.4623,
+          "sd": 0.6993
+        }
+      },
+      "kruskal_wallis": {
+        "H": 576.41,
+        "p": 1.3129700141393606e-124
+      }
+    }
+  },
+  "liu_2014": {
+    "MOFAI = a*CVFAI + b": {
+      "a": 5.1331,
+      "b": -48.483
+    },
+    "R2": 0.9195,
+    "n": 25
+  }
+}
