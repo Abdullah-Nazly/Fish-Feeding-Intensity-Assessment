@@ -1,0 +1,26 @@
+2026-12-15 16:42:36,266 INFO Device: cuda
+2026-12-15 16:42:36,267 INFO ============================================================
+2026-12-15 16:42:36,267 INFO Training S3D Video Teacher
+2026-12-15 16:42:36,267 INFO ============================================================
+2026-12-15 16:42:36,267 INFO S3D batch size: 8
+2026-12-15 16:42:36,407 INFO NumExpr defaulting to 4 threads.
+2026-12-15 16:42:37,473 INFO S3D video teacher: loaded 462/464 tensors from /kaggle/temp/inputs/S3D400.pt. Not loaded: ['fc.0.weight', 'fc.0.bias']
+2026-12-15 16:44:02,831 INFO Epoch 1: loss=1.3083 train=0.3888 val=0.4083
+2026-12-15 16:44:03,011 INFO   Saved best (val_acc=0.4083) -> /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 16:45:32,146 INFO Epoch 2: loss=1.0446 train=0.5591 val=0.4954
+2026-12-15 16:45:32,335 INFO   Saved best (val_acc=0.4954) -> /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 16:47:01,454 INFO Epoch 3: loss=0.8609 train=0.6575 val=0.5229
+2026-12-15 16:47:01,644 INFO   Saved best (val_acc=0.5229) -> /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 16:48:30,606 INFO Epoch 4: loss=0.7684 train=0.6880 val=0.5459
+2026-12-15 16:48:30,804 INFO   Saved best (val_acc=0.5459) -> /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 16:49:59,936 INFO Epoch 5: loss=0.6761 train=0.7500 val=0.5550
+2026-12-15 16:50:00,135 INFO   Saved best (val_acc=0.5550) -> /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 16:51:29,348 INFO Epoch 6: loss=0.5662 train=0.8159 val=0.5780
+2026-12-15 16:51:29,571 INFO   Saved best (val_acc=0.5780) -> /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 16:52:58,863 INFO Epoch 7: loss=0.4688 train=0.8415 val=0.5917
+2026-12-15 16:52:59,057 INFO   Saved best (val_acc=0.5917) -> /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 16:54:28,069 INFO Epoch 8: loss=0.4185 train=0.8730 val=0.6101
+2026-12-15 16:54:28,274 INFO   Saved best (val_acc=0.6101) -> /kaggle/working/era4_checkpoints/video_teacher_best.pt
+2026-12-15 16:55:57,625 INFO Epoch 9: loss=0.3230 train=0.9173 val=0.5183
+2026-12-15 16:57:26,705 INFO Epoch 10: loss=0.2864 train=0.9301 val=0.5505
+2026-12-15 16:57:26,863 INFO Done. Best val_acc=0.6101

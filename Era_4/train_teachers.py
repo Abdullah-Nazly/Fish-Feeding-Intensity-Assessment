@@ -161,9 +161,9 @@ def train_model(model, train_loader, val_loader, ckpt_path, last_path, extract_f
         start_epoch = ck["epoch"] + 1
         best_acc    = ck["best_acc"]
         np.random.set_state(ck["np_rng"])
-        torch.set_rng_state(ck["torch_rng"])
+        torch.set_rng_state(ck["torch_rng"].cpu())
         if device == "cuda" and ck.get("cuda_rng") is not None:
-            torch.cuda.set_rng_state(ck["cuda_rng"])
+            torch.cuda.set_rng_state(ck["cuda_rng"].cpu())
         logger.info(f"Resuming from epoch {start_epoch} (best_acc={best_acc:.4f})")
 
     if start_epoch >= max_epoch:

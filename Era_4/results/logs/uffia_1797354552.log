@@ -1,0 +1,7 @@
+2026-12-15 17:09:12,936 INFO Device: cuda
+2026-12-15 17:09:13,098 INFO NumExpr defaulting to 4 threads.
+2026-12-15 17:09:14,011 INFO Train batches: 50, Val batches: 11
+2026-12-15 17:09:16,583 INFO Student parameters: 28,229,072
+2026-12-15 17:09:16,644 INFO Loaded PANNs MobileNetV2 from /kaggle/temp/inputs/MobileNetV2.pth. Missing keys: 2, Unexpected: 0
+2026-12-15 17:09:17,937 INFO Loaded audio teacher from /kaggle/working/era4_checkpoints/audio_teacher_best.pt
+2026-12-15 17:09:18,335 INFO Loaded video teacher from /kaggle/working/era4_checkpoints/video_teacher_best.pt
