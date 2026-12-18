@@ -22,24 +22,34 @@ Every era solves the same task: classify a short clip of a fish tank into one of
 | **1** | Mallekh et al. (2003), *Aquaculture* 221 | Sound | Hand-made rule: band-pass filter → sound variance → thresholds | [`Era_1/`](Era_1/) | Done |
 | **2** | Liu et al. (2014), *Aquacultural Engineering* 60 | Video | Hand-made rule: frame differences (CVFAI) → thresholds | [`Era_2/`](Era_2/) | Done |
 | **3** | Cui et al. (2022), IEEE MLSP | Sound | Deep learning: CNN6 learns features from a mel spectrogram | [`Era_3/`](Era_3/) | Done |
-| **4** | Cui et al. (2025), IEEE TASE (U-FFIA) | Sound + video | Deep learning: one transformer for audio, video or both | [`Era_4/`](Era_4/) | - |
+| **4** | Cui et al. (2025), IEEE TASE (U-FFIA) | Sound + video | Deep learning: one transformer for audio, video or both | [`Era_4/`](Era_4/) | Done |
 
 The story: **hand-made rules on one signal (Eras 1–2) → features learned by a neural network (Era 3) → models that combine sound and video (Era 4).**
 
 ---
 
 
-## Results so far
+## Results
 
-All three eras were tested on **the same 218 test clips** from the shared split (`splits/split.csv`).
+All four eras were tested on **the same 218 test clips** from the shared split (`splits/split.csv`).
 
 | Era | Method | Input | Test accuracy | Macro F1 | Details |
 |---|---|---|---|---|---|
 | 1 | Acoustic rules (Mallekh 2003) | Audio | 0.394 | 0.400 | [`Era_1/results/metrics.json`](Era_1/results/metrics.json) |
-| 2 | CVFAI (Liu 2014) | Video | 0.317 | 0.317 | [`Era_2/results/summary.json`](Era_2/results/summary.json) |
-| **3** | **CNN6 (Cui 2022)** | **Audio** | **0.482** | **0.482** | [`Era_3/README.md`](Era_3/README.md) |
+| 2 | CVFAI (Liu 2014) | Video | 0.317 | 0.317 | Threshold version, see note below |
+| 3 | CNN6 (Cui 2022) | Audio | 0.482 | 0.482 | [`Era_3/README.md`](Era_3/README.md) |
+| **4** | **U-FFIA (Cui 2025)** | **Audio + video** | **0.477** | **0.485** | [`Era_4/results/metrics.json`](Era_4/results/metrics.json) |
 
-Chance level is 0.25, because there are four balanced classes.
+Chance level is 0.25, because there are four balanced classes. U-FFIA scores 0.491 / 0.467 with audio only and 0.427 / 0.406 with video only.
+
+**Eras 1 and 2 as the papers did them.** Neither paper trains a classifier: each correlates its index with a human score. The final code in `Era_1/` and `Era_2/` repeats that analysis on all AFFIA3K clips, with no split (Era 2 values use CVFAI divided by its camera-setup median):
+
+| Era | Clips | Pearson r | R² | Spearman ρ | Paper | Details |
+|---|---|---|---|---|---|---|
+| 1 | 1,501 audio | 0.37 | 0.14 | 0.46 | R² = 0.832 vs pellets (n = 75) | [`Era_1/results/correlation_results.json`](Era_1/results/correlation_results.json) |
+| 2 | 3,000 video | 0.46 | 0.22 | 0.42 | R² = 0.92 vs MOFAI (n = 25) | [`Era_2/results/liu_check.json`](Era_2/results/liu_check.json) |
+
+The Era 2 test-split score (0.317) comes from the earlier threshold version of `Era_2/`, which was replaced by the correlation study on 16 Dec. That version is kept in the Git history (commit `be94680`).
 
 Era 3 was also tested on a split like the original paper's (3,000 clips, 200 test clips). There it reached **accuracy 0.705 and mAP 0.774**, against the paper's **0.655 and 0.746**, so the paper's result was reproduced. See [`Era_3/README.md`](Era_3/README.md).
 
@@ -68,24 +78,32 @@ Fish-Feeding-Intensity-Assessment/
 ├── splits/
 │   └── split.csv           ← THE shared train / val / test split used by every era
 │
-├── Era_1/                  ← Mallekh et al. (2003): acoustic rules
-│   ├── m1_acoustic_rules.ipynb
+├── Era_1/                  ← Mallekh et al. (2003): acoustic detector
+│   ├── README.md
+│   ├── mallekh2003_correlation.py   ← correlation study on all clips (final)
+│   ├── m1_acoustic_rules.ipynb + *.py  ← threshold classifier on the shared split
 │   └── results/            ← predictions, metrics, figures
 │
 ├── Era_2/                  ← Liu et al. (2014): video CVFAI
 │   ├── README.md
-│   ├── extract_features.py, calibrate_alpha.py, check_reflections.py, evaluate_cvfai.py
-│   └── results/            ← predictions, summary, figures
+│   ├── build_video_index.py, calibrate_liu.py, extract_features.py, liu_check.py, liu_common.py
+│   ├── era2_cvfai_run.ipynb ← Colab run with outputs
+│   └── results/            ← CVFAI per clip, check against labels, figures
 │
 ├── Era_3/                  ← Cui et al. (2022): CNN6 on audio
 │   ├── README.md           ← full write-up: method, changes, results
 │   ├── era3_cnn6_affia3k.ipynb
 │   ├── splits/             ← Era 3 clip list and its two splits
 │   ├── results/            ← results summary
+│   ├── Ver.2/              ← second CNN6 run with a session-independent split
 │   └── Reference/          ← the authors' original code, for comparison
 │
-├── Era_4/                  ← Cui et al. (2025): U-FFIA (not started)
-│   └── README.md
+├── Era_4/                  ← Cui et al. (2025): U-FFIA, audio + video
+│   ├── README.md           ← run steps, results, change log against the original code
+│   ├── m4_uffia_colab.ipynb, m4_uffia_kaggle.ipynb
+│   ├── cache_inputs.py, train_teachers.py, train_uffia.py, evaluate_uffia.py, config.yaml
+│   ├── uffia/              ← model code adapted from the authors' repository
+│   └── results/            ← predictions and metrics for audio, video and both
 │
 └── reports/
     ├── historical/
@@ -98,10 +116,10 @@ Fish-Feeding-Intensity-Assessment/
 
 ## Dataset: AFFIA3K
 
-**AFFIA3K** (Cui et al., 2022) contains 3,000 two-second clips of *Oplegnathus punctatus* in one recirculating tank, with 750 clips per class. Each clip has a hydrophone audio file (256 kHz) and a matching video.
+**AFFIA3K** (Cui et al., 2022) contains two-second clips of *Oplegnathus punctatus* in one recirculating tank: 3,000 video clips (750 per class) and 1,501 hydrophone audio clips (256 kHz).
 
 - **Where the files are:** audio and video are **never committed**. They live in the authors' shared Google Drive folder, which each member adds as a shortcut in their own Drive.
-- **Matching:** after matching audio to video, **1,452 clips** are kept (`data/index.csv`). These form the shared split.
+- **Matching:** after matching audio to video (same session and clip number), **1,452 clips** are kept (`data/index.csv`). These form the shared split.
 
 | Class | Total | Train | Val | Test |
 |---|---|---|---|---|
@@ -128,6 +146,7 @@ Each era's own README or notebook explains its details. In general:
 | 1 | Google Colab notebook | `Era_1/m1_acoustic_rules.ipynb` |
 | 2 | Python scripts, run from the repo root | `Era_2/README.md` |
 | 3 | Google Colab notebook (T4 GPU) | `Era_3/README.md`, then `Era_3/era3_cnn6_affia3k.ipynb` |
+| 4 | Colab or Kaggle notebook (T4 GPU) | `Era_4/README.md`, then `Era_4/m4_uffia_kaggle.ipynb` |
 
 ### Local setup
 
@@ -139,7 +158,7 @@ source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Era 3 needs PyTorch and `torchlibrosa`. Colab already has PyTorch, and the notebook installs `torchlibrosa` itself.
+Era 3 needs PyTorch and `torchlibrosa`. Colab already has PyTorch, and the notebook installs `torchlibrosa` itself. Era 4 has its own `Era_4/requirements.txt`.
 
 ### Google Colab setup
 
@@ -174,16 +193,13 @@ if not os.path.exists(f'/content/{repo}'):
 
 ---
 
-## Known issues and to-do
+## Known limitations
 
-Points for the owners to confirm or fix:
-
-- [ ] **`common/evaluate.py`:** `classification_report` is given `target_names` without `labels`. With text labels, sklearn sorts the classes alphabetically, so the per-class names can be printed next to the wrong rows. Adding `labels=CLASSES` fixes it. Accuracy and macro F1 are not affected.
-- [ ] **`Era_2/README.md`:** it quotes accuracy 32.6% / macro F1 0.33, while `Era_2/results/summary.json` gives 31.7% / 0.317. (Its file paths were updated to the new `Era_2/` layout.)
-- [ ] **Label formats differ:** Era 1 predictions use class names, while Era 2 predictions use numbers 0–3 (none, weak, middle, strong). Agree on one format, ideally class names.
-- [ ] **Absolute paths:** `data/index.csv` and `splits/split.csv` store full paths from one laptop. Relative paths (`class/session/file`) would work on every machine.
-- [ ] **Drive folder names:** Era 1 and Era 3 use different Drive folder names. Agree on one shared path.
-- [ ] **Era 4 (U-FFIA):** not started.
+- **Session overlap in the shared split:** the split is made per clip, so clips from the same feeding session are in both train and test. `Era_3/Ver.2/` shows the effect with a session-independent split (CNN6 accuracy 0.463 on 4 unseen sessions).
+- **Absolute paths:** `data/index.csv` and `splits/split.csv` store full paths from the laptop that built them. Scripts that read them take a data-root argument or rebuild the paths from `clip_id`.
+- **Label formats:** Era 1 predictions use class names; other eras use numbers 0–3 (none, weak, middle, strong).
+- **Drive folder names:** each notebook sets its own dataset path near the top; check it before running.
+- **Era 4 training budget:** fewer epochs than the paper (teacher 10, student 50) because of the deadline.
 
 ---
 
@@ -191,10 +207,11 @@ Points for the owners to confirm or fix:
 
 | Member | Main contribution |
 |---|---|
-| Abdullah | Repository setup, data index, shared split, `common/` |
-| Gihanga, Nethma | Era 1: acoustic rules (Mallekh 2003) |
-| Nethma, Danishya | Era 2: CVFAI feature pipeline, reflection handling and evaluation |
-| Wasif | Era 3: CNN6 (Cui 2022) re-implementation and evaluation |
+| Abdullah | Repository setup, data index, shared split, `common/`; Era 4: U-FFIA code adaptation and Kaggle training |
+| Gihanga, Nethma | Era 1: acoustic rules and the Mallekh (2003) correlation study |
+| Danishya, Nethma | Era 2: CVFAI pipeline, calibration and the Liu (2014) check |
+| Wasif, Gihanga | Era 3: CNN6 (Cui 2022) re-implementation, evaluation and session-independent run |
+| Gihanga | Era 4: Colab execution notebook |
 
 ---
 

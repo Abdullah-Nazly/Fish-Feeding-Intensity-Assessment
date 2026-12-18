@@ -26,7 +26,7 @@ def score(predictions_csv):
     print(f"Accuracy : {acc:.4f}")
     print(f"Macro F1 : {macro_f1:.4f}")
     print()
-    print(classification_report(y_true, y_pred, target_names=CLASSES))
+    print(classification_report(y_true, y_pred, labels=CLASSES, target_names=CLASSES))
 
     return {
         "accuracy": acc,

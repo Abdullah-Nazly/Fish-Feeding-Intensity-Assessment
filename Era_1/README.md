@@ -34,5 +34,26 @@ python Era_1/mallekh2003_correlation.py --audio-root "/content/drive/MyDrive/Res
 - `fig_A_vs_level.png/.pdf`: A against feeding level, with the line and class means ± 2 SE (like the paper's Fig. 2)
 - `fig_activity_example.png/.pdf`: instantaneous activity of a typical Strong and None clip (like Fig. 1)
 
-## Results
-_Fill in after the run: n, equation, r², P, Spearman ρ._
+## Results (1,501 clips, `results/correlation_results.json`)
+
+| | This code | Paper |
+|---|---|---|
+| Fit | A = −4.43e−8 + 7.36e−8 × level | A = 11.08 + 0.109 Np |
+| r / r² | 0.37 / 0.14 | – / 0.832 |
+| P | < 0.001 | < 0.001 |
+| Spearman ρ | 0.46 | – |
+| Kruskal–Wallis | H = 417, p < 0.001 | – |
+| n | 1,501 clips | 75 sequences |
+
+Mean A rises with the level, but only Strong stands clearly apart (median A for None, Weak and Medium is about 2–3e−10; for Strong it is 6.6e−8). Processing time is 0.08 s per clip.
+
+## Threshold classifier on the shared split (earlier version)
+
+Before the correlation study, Era 1 was run as a classifier on the group's shared split (`splits/split.csv`): three thresholds on A were set on the training clips and applied once to the 218 test clips.
+
+| Files | Test accuracy | Macro F1 |
+|---|---|---|
+| `m1_acoustic_rules.ipynb` → `results/metrics.json`, `results/m1_acoustic_rules_predictions.csv` (number used in the main README and report) | 0.394 | 0.400 |
+| `extract_features.py` → `calibrate_thresholds.py` → `evaluate_mallekh.py` → `results/m1_results.json`, `results/m1_predictions.csv` | 0.385 | 0.398 |
+
+`check_band.py` is a sanity check of the 6–8 kHz band (mean spectrum per class).

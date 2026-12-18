@@ -23,7 +23,7 @@ EXTENSIONS = (".mp4", ".avi", ".mov", ".mkv", ".m4v", ".mpg", ".mpeg",
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--video-root", required=True)
-    ap.add_argument("--out", default="data/index_video.csv")
+    ap.add_argument("--out", default="data/era2_index_video.csv")
     a = ap.parse_args()
 
     rows, other = [], collections.Counter()

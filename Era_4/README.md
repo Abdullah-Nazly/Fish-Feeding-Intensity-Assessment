@@ -4,12 +4,11 @@
 
 **Original repository:** https://github.com/FishMaster93/U-FFIA (commit `48a96e4`)
 
-**Paper:** Cui, Y., et al. "Multimodal Fish Feeding Intensity Assessment in Aquaculture."
-*IEEE Transactions on Automation Science and Engineering*, arXiv:2309.05058v3.
+**Paper:** Cui, M., Liu, X., Liu, H., Du, Z., Chen, T., Lian, G., Li, D. and Wang, W. (2025) "Multimodal Fish Feeding Intensity Assessment in Aquaculture."
+*IEEE Transactions on Automation Science and Engineering*, 22, pp. 9485–9497. doi:10.1109/TASE.2024.3507098 (arXiv:2309.05058v3).
 
-**Original authors:** Yunfan Cui, Zhuangzhuang Du, Daoliang Li et al.
-
-All files in `uffia/` are adapted from the original U-FFIA repository under its original license.
+All files in `uffia/` are adapted from the original U-FFIA repository for academic coursework.
+The original repository has no license file, so all rights to that code stay with its authors.
 Modifications are listed in the change log table below.
 
 ---
@@ -32,6 +31,24 @@ It consists of:
 3. Add a Colab Secret named `GITHUB_TOKEN` with your GitHub personal access token
 4. Edit **cell 2 only**: set `DRIVE_ROOT` and `DATA_DIR` to your Drive layout
 5. **Runtime → Run all** — each step resumes after a disconnect, just run all again
+
+### Kaggle (the run used for the reported results)
+
+`m4_uffia_kaggle.ipynb` runs the same scripts on a free Kaggle T4 GPU. It was used for the final results below, after the free Colab GPU quota ran out.
+
+---
+
+## Results (shared split, 218 test clips)
+
+| Input | Test accuracy | Macro F1 |
+|---|---|---|
+| Audio only | 0.491 | 0.467 |
+| Video only | 0.427 | 0.406 |
+| **Audio + video** | **0.477** | **0.485** |
+
+Source: [`results/metrics.json`](results/metrics.json); predictions per clip are in `results/predictions_{a,v,av}.csv`.
+
+Training on Kaggle T4: S3D video teacher 10 epochs (~15 min), U-FFIA student 50 epochs (~45 min). Both are fewer epochs than the paper's because of the coursework deadline. The Strong class is recognised well (F1 0.71–0.77); None, Weak and Medium are often confused.
 
 ---
 

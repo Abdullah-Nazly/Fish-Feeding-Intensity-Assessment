@@ -1,33 +1,33 @@
 # data/
 
+Shared dataset index for all eras. **No audio or video is committed**; the clips stay in Google Drive.
+
 ## Dataset: AFFIA3K
 
-- **Download date:** <!-- fill in when downloaded -->
-- **Source:** Cui et al. (2022) — AFFIA3K GitHub / Google Drive
-- **Clips:** 3,000 two-second clips of *Oplegnathus punctatus*
-- **Classes:** None, Weak, Middle, Strong (750 each)
-- **Modalities:** Audio (.wav) + Video (.mp4), matched per clip
+- **Source:** Cui et al. (2022), [github.com/FishMaster93/AFFIA3K](https://github.com/FishMaster93/AFFIA3K) (Google Drive link in that README), CC BY
+- **Fish:** *Oplegnathus punctatus*, one recirculating tank, filmed in January and June
+- **Classes:** None, Weak, Middle, Strong
+- **What we have:** 1,501 hydrophone audio clips (2 s, 256 kHz) and 3,000 video clips (2 s, 750 per class)
 
-## Folder structure (local only — not committed to Git)
+## Matching audio to video
 
-```
-data/raw/
-  audio/
-    none/    weak/    middle/    strong/
-  video/
-    none/    weak/    middle/    strong/
-```
+`build_index.ipynb` pairs each audio clip with the video clip of the same session and number. **1,452 clips** have both and form the shared split; the remaining audio clips have no matching video and are dropped.
 
 ## Committed files
 
 | File | Description |
 |---|---|
-| `index.csv` | One row per matched clip (clip_id, audio_path, video_path, label) |
+| `build_index.ipynb` | Builds `index.csv` and `../splits/split.csv` (stratified 70/15/15, seed 42) |
+| `index.csv` | The 1,452 matched clips: `clip_id, audio_path, video_path, label` |
+| `era2_index_video.csv` | All 3,000 video clips for the Era 2 study (from `Era_2/build_video_index.py`) |
+| `figures/` | `class_balance.png`, `sample_spectrograms.png` |
 
-## Dropped clips
+The paths in `index.csv` and `split.csv` are absolute paths from the machine that built them; use `clip_id` (`class_session_number`) to rebuild them on another machine.
 
-<!-- Record count and reason after running build_index.ipynb -->
+## Expected local layout (not committed)
 
-## Notes
-
-<!-- Any issues found during download or pairing -->
+```
+data/raw/
+  audio/   none/  weak/  middle/  strong/   (session folders inside)
+  video/   none/  weak/  middle/  strong/
+```
