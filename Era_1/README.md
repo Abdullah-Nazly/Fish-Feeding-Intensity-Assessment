@@ -32,9 +32,9 @@ Outputs go to `Era_1/results/` (JSON, per-clip CSV, two figures).
 | | Ours | Paper |
 |---|---|---|
 | n | 3,000 clips | 75 meals |
-| r / r² | 0.37 / 0.14 | 0.91 / 0.83 |
-| P | 1.2e−97 | < 0.001 |
-| Spearman ρ | 0.45 | — |
+| r² | 0.14 | 0.83 |
+| P | 1.2e-97 | < 0.001 |
+| Spearman ρ | 0.45 | - |
 
 A rises at every level (None < Weak < Medium < Strong), but Strong is far above the rest, so the straight line explains only 14 %.
 
