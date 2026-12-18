@@ -71,8 +71,21 @@ def exec_cell(cells, n: int, namespace: dict, source: str | None = None) -> None
     exec(compile(code, f"{NOTEBOOK.name}:cell_{n}", "exec"), namespace)
 
 
-def select_splits(which: str, mode: str, ntrain: int, nval: int, ntest: int):
+def select_splits(which: str, mode: str, ntrain: int, nval: int, ntest: int,
+                  audio_root: Path):
+    """Keep Vasif's Run A/Run B membership; only demo-sample available WAVs.
+
+    Run A's paper-style split contains 3,000 keys, but the shared project
+    dataset/index.csv represents only 1,452 clips. Blindly taking head(n)
+    therefore selects nonexistent WAVs. We select the FIRST n *existing*
+    files from each original (class, split) group. No clip is reassigned
+    between train, validation and test, and no placeholder audio is created.
+
+    Full mode intentionally keeps ALL original rows and fails if the full
+    source dataset is unavailable; it never masquerades as a full rerun.
+    """
     import pandas as pd
+
     selected = {}
     for name in (["A", "B"] if which == "both" else [which]):
         path = SPLITS[name]
@@ -82,15 +95,37 @@ def select_splits(which: str, mode: str, ntrain: int, nval: int, ntest: int):
         expected = {"idx", "key", "class", "label", "split"}
         if not expected.issubset(df.columns):
             raise RuntimeError(f"Bad columns in {path}: {set(df.columns)}")
+
         if mode == "demo":
             pieces = []
+            skipped = 0
             for cls in CLASSES:
                 for sp, n in (("train", ntrain), ("val", nval), ("test", ntest)):
-                    piece = df.loc[(df["class"] == cls) & (df["split"] == sp)].head(n)
-                    if len(piece) < n:
-                        raise RuntimeError(f"Not enough {cls}/{sp} samples in Vasif Run {name}")
-                    pieces.append(piece)
+                    group = df.loc[(df["class"] == cls) & (df["split"] == sp)]
+                    found_indices = []
+                    for idx, key in group["key"].items():
+                        # Only take existing WAVs; do NOT change original split labels.
+                        rel = Path(str(key).replace("\\", "/"))
+                        if rel.is_absolute() or ".." in rel.parts:
+                            raise RuntimeError(f"Unsafe relative WAV path in {path}: {key}")
+                        if (audio_root / rel).is_file():
+                            found_indices.append(idx)
+                            if len(found_indices) == n:
+                                break
+                        else:
+                            skipped += 1
+                    if len(found_indices) != n:
+                        raise RuntimeError(
+                            f"Vasif Run {name}: only {len(found_indices)}/{n} available "
+                            f"WAVs for class={cls}, split={sp} under {audio_root}. "
+                            "Check the Drive folder or decrease --train-per-class / "
+                            "--val-per-class / --test-per-class."
+                        )
+                    pieces.append(df.loc[found_indices].copy())
             df = pd.concat(pieces, ignore_index=True)
+            print(f"Vasif Run {name}: skipped {skipped} unavailable WAV "
+                  "candidates while selecting real demo clips.", flush=True)
+
         selected[name] = df.copy()
         print(f"Vasif Run {name} ({mode}):", df["split"].value_counts().to_dict(),
               "class counts:", df["class"].value_counts().to_dict(), flush=True)
@@ -107,7 +142,11 @@ def build_audio_cache(root: Path, selected, destination: Path):
     paths = [(key, root.joinpath(*key.split("/"))) for key in keys]
     missing = [str(p) for _, p in paths if not p.is_file()]
     if missing:
-        raise RuntimeError(f"{len(missing)}/{len(paths)} WAVs missing. First: {missing[:3]}")
+        raise RuntimeError(
+            f"{len(missing)}/{len(paths)} selected WAVs unavailable. "
+            f"First: {missing[:3]}. Drive files may have moved, or full "
+            "mode requires the original complete 3,000-clip dataset."
+        )
 
     destination.mkdir(parents=True, exist_ok=True)
     cache = destination / "waveforms_128k.npy"
@@ -148,7 +187,7 @@ def execute(args) -> None:
         raise RuntimeError("--epochs and --batch-size must be positive")
     root = find_audio_root(args.audio_root)
     chosen = select_splits(args.run, args.mode, args.train_per_class,
-                           args.val_per_class, args.test_per_class)
+                           args.val_per_class, args.test_per_class, root)
     out = (args.output_root.expanduser().resolve() if args.output_root else
            ERA / "viva_runs" / ("vasif_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")))
     cache_dir = out / "cache"
@@ -184,8 +223,15 @@ def execute(args) -> None:
         split_path = split_paths[name]
         print(f"\nORIGINAL VASIF train_run() — {run_name}", flush=True)
         ns["train_run"](split_path, run_name, **ns["TRAIN_ARGS"])
+        ckpt = out / run_name / "best.pt"
+        if not ckpt.is_file():
+            raise RuntimeError(f"Original CNN6 training did not produce {ckpt}")
         print(f"ORIGINAL VASIF test_run() — {run_name}", flush=True)
         acc, m_ap = ns["test_run"](split_path, run_name)
+        predictions = out / run_name / f"test_predictions_{run_name}.csv"
+        metrics = out / run_name / f"test_metrics_{run_name}.csv"
+        if not predictions.is_file() or not metrics.is_file():
+            raise RuntimeError(f"Vasif evaluation outputs missing: {predictions}, {metrics}")
         results[name] = {"accuracy": float(acc), "mAP": float(m_ap)}
 
     # Run summary from Vasif notebook cell 24 is also adapted to this output root.
