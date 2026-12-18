@@ -1,255 +1,223 @@
 #!/usr/bin/env python3
-"""
+"""One-file *live* launcher for Vasif's Era 3 CNN6 notebook (not Ver.2).
 
-    python run_era3.py                          # quick SAVED-results demo
-    python run_era3.py --mode check             # inspect repo and required audio
-    python run_era3.py --mode check --audio-root "D:/data/Fish_feeding_sounds"
-    python run_era3.py --mode train --audio-root "D:/data/Fish_feeding_sounds" \
-        --epochs 500 --max-minutes 60
-    python run_era3.py --mode train --audio-root "D:/data/Fish_feeding_sounds" \
-        --epochs 500 --max-minutes 60 --finalise
+This reads executable CNN6 MODEL and TRAINING/EVALUATION code directly from
+Era_3/era3_cnn6_affia3k.ipynb, cells 2, 10 and 12. It prepares data and splits
+from Era_3/splits/*.csv, then calls the notebook's original train_run() and
+ test_run() functions for paper-style Run A, shared-split Run B, or both.
 
-The live mode executes the EXISTING Era_3/Ver.2/Era3_CNN6_Gihanga.ipynb
-CNN6/data/training/evaluation cells, adapting Colab-only paths and imports for
-local Python. It is NOT the original Era_3/era3_cnn6_affia3k.ipynb's separate
-Run A / Run B training: use that Colab notebook to reproduce those experiments.
-The default saved demo DOES NOT train or evaluate a model.
+Quick viva test (real audio, real training and fresh predictions):
+    python run_era3.py --audio-root PATH --mode demo --run both --epochs 1
 
-Requirements for live mode (your venv):
-    pip install numpy pandas torch librosa soundfile scipy scikit-learn matplotlib ipython
-Full live mode needs all 1,452 indexed WAV clips arranged in four class folders
-(none, strong, middle, weak) with their original session subfolders. GPU strongly
-recommended. Training is lengthy; the .pt checkpoints are intentionally not
-included in the submitted zip. Outputs go to Era_3/viva_runs/ (not original results).
+Original full-data workflow (long, resource intensive):
+    python run_era3.py --audio-root PATH --mode full --run both --epochs 500
+
+No saved-results fallback. --mode inspect only inspects the code and splits.
+The demo trains on a balanced SMALL SUBSET and is NOT the original paper score.
+Never changes Vasif's notebook or previously committed result files.
 """
 from __future__ import annotations
 
 import argparse
-import ast
-import csv
-import importlib.util
-import json
 import os
+import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-ERA = ROOT / 'Era_3'
-BASE_NOTEBOOK = ERA / 'era3_cnn6_affia3k.ipynb'
-LOCAL_NOTEBOOK = ERA / 'Ver.2' / 'Era3_CNN6_Gihanga.ipynb'
-PAPER_RESULTS = ERA / 'results' / 'results_summary.csv'
-SESSION_RESULTS = ERA / 'Ver.2' / 'results' / 'metrics.json'
-CLASSES = ('none', 'strong', 'middle', 'weak')
+ERA = ROOT / "Era_3"
+NOTEBOOK = ERA / "era3_cnn6_affia3k.ipynb"
+SPLITS = {"A": ERA / "splits/runA_paper_split.csv",
+          "B": ERA / "splits/runB_group_split.csv"}
+CLASSES = ("none", "strong", "middle", "weak")
 
 
-def banner(label: str) -> None:
-    print('\n' + '=' * 76 + '\n' + label + '\n' + '=' * 76, flush=True)
+def find_audio_root(explicit: str | None) -> Path:
+    candidates = [
+        explicit, os.getenv("AFFIA_AUDIO_ROOT"),
+        ROOT / "Fish_feeding_sounds",
+        "/content/drive/MyDrive/Research_Trends/Fish_feeding_sounds",
+        "/content/drive/MyDrive/RT/Fish_feeding_sounds",
+    ]
+    shortcuts = Path("/content/drive/.shortcut-targets-by-id")
+    if shortcuts.is_dir():
+        candidates += list(shortcuts.glob("*/Research_Trends/Fish_feeding_sounds"))
+    for item in candidates:
+        if item:
+            p = Path(item).expanduser().resolve()
+            if p.is_dir() and all((p / c).is_dir() for c in CLASSES):
+                return p
+    raise RuntimeError("Audio root not found. Pass --audio-root with four class subfolders: "
+                       "none/, strong/, middle/, weak/.")
 
 
-def verify() -> None:
-    missing = [p for p in (BASE_NOTEBOOK, LOCAL_NOTEBOOK, PAPER_RESULTS, SESSION_RESULTS)
-               if not p.is_file()]
+def get_cells():
+    import json
+    if not NOTEBOOK.is_file():
+        raise FileNotFoundError(f"Vasif's original notebook not found: {NOTEBOOK}")
+    obj = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
+    cells = obj["cells"]
+    checks = {2: "LABEL_MAP", 10: "class Cnn6", 12: "def train_run("}
+    for i, text in checks.items():
+        if i >= len(cells) or text not in "".join(cells[i].get("source", [])):
+            raise RuntimeError(f"Vasif's notebook cell {i} changed: inspect cell mapping first")
+    return cells
+
+
+def exec_cell(cells, n: int, namespace: dict, source: str | None = None) -> None:
+    code = source if source is not None else "".join(cells[n]["source"])
+    print(f"\nRUNNING VASIF NOTEBOOK: {NOTEBOOK.relative_to(ROOT)} — code cell {n}", flush=True)
+    exec(compile(code, f"{NOTEBOOK.name}:cell_{n}", "exec"), namespace)
+
+
+def select_splits(which: str, mode: str, ntrain: int, nval: int, ntest: int):
+    import pandas as pd
+    selected = {}
+    for name in (["A", "B"] if which == "both" else [which]):
+        path = SPLITS[name]
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing Vasif split: {path}")
+        df = pd.read_csv(path)
+        expected = {"idx", "key", "class", "label", "split"}
+        if not expected.issubset(df.columns):
+            raise RuntimeError(f"Bad columns in {path}: {set(df.columns)}")
+        if mode == "demo":
+            pieces = []
+            for cls in CLASSES:
+                for sp, n in (("train", ntrain), ("val", nval), ("test", ntest)):
+                    piece = df.loc[(df["class"] == cls) & (df["split"] == sp)].head(n)
+                    if len(piece) < n:
+                        raise RuntimeError(f"Not enough {cls}/{sp} samples in Vasif Run {name}")
+                    pieces.append(piece)
+            df = pd.concat(pieces, ignore_index=True)
+        selected[name] = df.copy()
+        print(f"Vasif Run {name} ({mode}):", df["split"].value_counts().to_dict(),
+              "class counts:", df["class"].value_counts().to_dict(), flush=True)
+    return selected
+
+
+def build_audio_cache(root: Path, selected, destination: Path):
+    """Index real Drive WAVs; scipy.signal.resample is Vasif's same method."""
+    import numpy as np
+    import soundfile as sf
+    from scipy.signal import resample
+
+    keys = list(dict.fromkeys(str(k) for df in selected.values() for k in df["key"]))
+    paths = [(key, root.joinpath(*key.split("/"))) for key in keys]
+    missing = [str(p) for _, p in paths if not p.is_file()]
     if missing:
-        raise FileNotFoundError('Repository is missing: ' + ', '.join(str(p) for p in missing)
-                                + '\nPlace run_era3.py alongside Era_3/, not inside it.')
+        raise RuntimeError(f"{len(missing)}/{len(paths)} WAVs missing. First: {missing[:3]}")
+
+    destination.mkdir(parents=True, exist_ok=True)
+    cache = destination / "waveforms_128k.npy"
+    # Vasif's notebook: (N, 2*128000), float32; same FFT-based resampling.
+    waves = np.lib.format.open_memmap(cache, mode="w+", dtype=np.float32,
+                                      shape=(len(paths), 256000))
+    source_rates: dict[int, int] = {}
+    for i, (key, path) in enumerate(paths):
+        signal, sr = sf.read(path, dtype="float32")
+        if signal.ndim != 1:
+            raise RuntimeError(f"Vasif notebook expects mono WAV: {path}")
+        source_rates[sr] = source_rates.get(sr, 0) + 1
+        waves[i] = resample(signal, num=256000)
+        if (i + 1) % 10 == 0 or i + 1 == len(paths):
+            print(f"Resampled real WAVs: {i+1}/{len(paths)}", flush=True)
+    waves.flush()
+    del waves
+    print("ACTUAL AUDIO SAMPLE RATES:", source_rates, flush=True)
+    if set(source_rates) != {256000}:
+        print("WARNING: Vasif's original notebook asserts 256000 Hz source audio. "
+              "These WAVs were resampled to its 128000 Hz model input, but "
+              "results are NOT an exact reproduction of its 256 kHz source experiment.",
+              flush=True)
+    return {key: i for i, key in enumerate(keys)}
 
 
-def saved() -> None:
-    banner('ERA 3 — SAVED EXPERIMENTAL RESULTS (NOT A LIVE MODEL RUN)')
-    print('Research: Cui et al. (2022), AFFIA3K, CNN6 acoustic deep learning.')
-    print('CNN6 learns log-mel spectrogram features to predict None / Strong / Medium / Weak.')
-    print('\nMain notebook: paper-style Run A and shared test-split Run B')
-    with PAPER_RESULTS.open(encoding='utf-8-sig', newline='') as f:
-        for row in csv.DictReader(f):
-            print(f"  {row['run']:<29} accuracy={float(row['test_acc']):6.2%}  "
-                  f"mAP={float(row['test_mAP']):.4f}  clips={row['n_test']}")
-    print('\nSeparate Ver.2 notebook: session-separated CNN6 run')
-    data = json.loads(SESSION_RESULTS.read_text(encoding='utf-8'))
-    for label, field in (('Held-out accuracy', 'accuracy'), ('Mean average precision', 'mAP'),
-                         ('Macro F1', 'macro_f1'), ('Best validation mAP', 'best_validation_mAP')):
-        if field in data:
-            print(f'  {label:<25} {float(data[field]):.4f}')
-    for label, field in (('Epochs finished','epochs_completed'), ('Best epoch','best_epoch'),
-                         ('Train clips','train_clips'), ('Validation clips','validation_clips'),
-                         ('Test clips','test_clips'), ('Held-out sessions','test_sessions')):
-        if field in data:
-            print(f'  {label:<25} {data[field]}')
-    print('\nAvailable Ver.2 evidence files:')
-    out = SESSION_RESULTS.parent
-    for name in ('classification_report.csv', 'confusion_matrix.png', 'history.csv',
-                 'predictions.csv', 'training_loss.png', 'validation_performance.png'):
-        print(f"  {'OK' if (out/name).is_file() else 'MISSING'}  {out/name}")
-    print('\nThese numbers/figures were saved previously; this command did not'
-          ' process audio, load model weights, or perform inference.')
+def execute(args) -> None:
+    import pandas as pd
+    cells = get_cells()
+    if args.mode == "inspect":
+        for i in (2, 10, 12, 14, 16, 18, 20):
+            print(f"Notebook cell {i}: {len(''.join(cells[i]['source']))} characters")
+        for name, path in SPLITS.items():
+            print(f"Run {name} split: {path.relative_to(ROOT)} exists={path.is_file()}")
+        return
 
+    if args.epochs < 1 or args.batch_size < 1:
+        raise RuntimeError("--epochs and --batch-size must be positive")
+    root = find_audio_root(args.audio_root)
+    chosen = select_splits(args.run, args.mode, args.train_per_class,
+                           args.val_per_class, args.test_per_class)
+    out = (args.output_root.expanduser().resolve() if args.output_root else
+           ERA / "viva_runs" / ("vasif_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")))
+    cache_dir = out / "cache"
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"\nERA 3 — VASIF ORIGINAL MAIN NOTEBOOK: {NOTEBOOK.relative_to(ROOT)}")
+    print("Audio:", root, "\nOutput:", out, "\nMode:", args.mode,
+          "\nRun(s):", args.run, flush=True)
+    index = build_audio_cache(root, chosen, cache_dir)
+    split_paths = {}
+    for name, df in chosen.items():
+        df = df.copy()
+        df["idx"] = df["key"].map(index).astype(int)
+        path = out / f"vasif_run{name}_split.csv"
+        df.to_csv(path, index=False)
+        split_paths[name] = str(path)
 
-def notebook_cells() -> list[dict]:
-    return json.loads(LOCAL_NOTEBOOK.read_text(encoding='utf-8'))['cells']
+    # Execute actual notebook imports, model definition and training/eval functions.
+    # Only Colab path assumptions and data preparation are adapted, not CNN6 model.
+    src2 = "".join(cells[2]["source"])
+    src2 = "\n".join(line for line in src2.splitlines() if not line.lstrip().startswith("!"))
+    ns = {"__name__": "__main__"}
+    exec_cell(cells, 2, ns, src2)
+    ns["RUN_ROOT"] = str(out)
+    ns["CACHE_LOCAL"] = str(cache_dir)
+    ns["TRAIN_ARGS"] = dict(epochs=args.epochs, batch_size=args.batch_size,
+                            lr=1e-3, seed=42, save_every=1 if args.mode == "demo" else 10)
+    exec_cell(cells, 10, ns)
+    exec_cell(cells, 12, ns)
 
+    results = {}
+    for name in (["A", "B"] if args.run == "both" else [args.run]):
+        run_name = "runA_paper" if name == "A" else "runB_group"
+        split_path = split_paths[name]
+        print(f"\nORIGINAL VASIF train_run() — {run_name}", flush=True)
+        ns["train_run"](split_path, run_name, **ns["TRAIN_ARGS"])
+        print(f"ORIGINAL VASIF test_run() — {run_name}", flush=True)
+        acc, m_ap = ns["test_run"](split_path, run_name)
+        results[name] = {"accuracy": float(acc), "mAP": float(m_ap)}
 
-def notebook_manifest() -> list[dict[str, str]]:
-    """Read the canonical audio manifest from the existing Ver.2 notebook."""
-    from io import StringIO
-    source = ''.join(notebook_cells()[6]['source'])
-    node = ast.parse(source).body[0]
-    if not isinstance(node, ast.Assign) or not isinstance(node.targets[0], ast.Name) \
-            or node.targets[0].id != 'MANIFEST_CSV':
-        raise RuntimeError('Unexpected notebook format: manifest cell changed.')
-    return list(csv.DictReader(StringIO(ast.literal_eval(node.value))))
-
-
-def pick_audio_root(value: str | None) -> Path | None:
-    options = [value, os.getenv('AFFIA_AUDIO_ROOT'), ROOT/'Fish_feeding_sounds',
-               ROOT/'data'/'Fish_feeding_sounds']
-    for p in options:
-        if not p:
-            continue
-        path = Path(p).expanduser().resolve()
-        if path.is_dir() and all((path/c).is_dir() for c in CLASSES):
-            return path
-    return None
-
-
-def preflight(root: Path | None, *, require_files: bool = False) -> None:
-    banner('ERA 3 — REPOSITORY AND AUDIO PREFLIGHT')
-    verify()
-    print('Main notebook:    ', BASE_NOTEBOOK.relative_to(ROOT))
-    print('Ver.2 notebook:   ', LOCAL_NOTEBOOK.relative_to(ROOT))
-    print('Main saved scores:', PAPER_RESULTS.relative_to(ROOT))
-    print('Session results:  ', SESSION_RESULTS.relative_to(ROOT))
-    records = notebook_manifest()
-    print(f'Indexed Ver.2 audio clips: {len(records)}')
-    if root is None:
-        print('Audio root: NOT FOUND (raw WAV files are not included in uploaded ZIP)')
-        print('Provide --audio-root with your local AFFIA3K Fish_feeding_sounds path.')
-        if require_files:
-            raise RuntimeError('Live mode needs --audio-root and the indexed raw WAV recordings.')
-    else:
-        print('Audio root:', root)
-        missing = [r['key'] for r in records if not (root/r['key']).is_file()]
-        print('Indexed WAVs found:', len(records)-len(missing), '/', len(records))
-        if missing:
-            print('Missing samples:', ', '.join(missing[:5]))
-            if require_files:
-                raise RuntimeError('Live training cannot start: indexed audio files are missing.')
-    dependencies = ('numpy', 'pandas', 'torch', 'librosa', 'soundfile', 'scipy',
-                    'sklearn', 'matplotlib', 'IPython')
-    missing_pkgs = [name for name in dependencies if importlib.util.find_spec(name) is None]
-    print('Python dependencies:', 'available' if not missing_pkgs else 'missing ' + ', '.join(missing_pkgs))
-    if missing_pkgs and require_files:
-        raise RuntimeError('Install missing dependencies in your active virtual environment.')
-    if require_files:
-        import torch
-        if not torch.cuda.is_available():
-            raise RuntimeError('This notebook uses a batch size of 300. For reproducible live training '
-                               'run on an NVIDIA CUDA GPU / Colab T4, or use saved mode for the viva.')
-        print('CUDA GPU:', torch.cuda.get_device_name(0))
-
-
-def code(cell: dict) -> str:
-    return ''.join(cell.get('source', []))
-
-
-def execute_cell(number: int, source: str, workspace: dict) -> None:
-    print(f'\n--- Notebook code cell {number} ---', flush=True)
-    exec(compile(source, f'{LOCAL_NOTEBOOK.name}:cell_{number}', 'exec'), workspace)
-
-
-def train(root: Path, epochs: int, max_minutes: float, protocol: str,
-          finalise: bool, output_root: Path) -> None:
-    """Run the existing Ver.2 notebook's algorithm, with only local/Colab glue adapted."""
-    import matplotlib
-    matplotlib.use('Agg')
-    cells = notebook_cells()
-    ns: dict = {'__name__': '__main__'}
-    source = code(cells[2])
-    source = source.replace('from google.colab import drive', '')
-    source = source.replace("assert torch.cuda.is_available(), \"Select Runtime > Change runtime type > GPU and rerun.\"", '')
-    source = source.replace("drive.mount('/content/drive')", '')
-    execute_cell(2, source, ns)
-
-    # The following is a platform/path configuration adapter for cell 4;
-    # the CNN6 architecture, preprocessing, loss, splits and training remain
-    # those defined in the repository's Ver.2 notebook.
-    adapter = f'''
-AUDIO_ROOT = Path({str(root)!r})
-CLASSES = ['none', 'strong', 'middle', 'weak']
-LABELS = {{c:i for i,c in enumerate(CLASSES)}}
-DISPLAY_NAMES = {{'none':'None','weak':'Weak','middle':'Medium','strong':'Strong'}}
-PROTOCOL = {protocol!r}
-SEED = 42
-SR, N_FFT, HOP, N_MELS = 128000, 2048, 1024, 64
-SAMPLES = 2 * SR
-FMIN = 50
-BATCH_SIZE = 300
-EVAL_BATCH = 100
-EPOCHS = {epochs}
-MAX_MINUTES = {max_minutes}
-LR = 0.001
-SAVE_EVERY = 5
-RUN_HOME = Path({str(output_root)!r})
-RUN_HOME.mkdir(parents=True, exist_ok=True)
-print('Audio:', AUDIO_ROOT, '| Run home:', RUN_HOME)
-'''
-    execute_cell(4, adapter, ns)
-    execute_cell(6, code(cells[6]), ns)
-    source = code(cells[8]).replace("Path('/content') / cache.name", "RUN_HOME / cache.name")
-    source = source.replace('plt.show()', "plt.close('all')")
-    execute_cell(8, source, ns)
-    execute_cell(10, code(cells[10]), ns)
-    execute_cell(12, code(cells[12]), ns)
-    execute_cell(14, code(cells[14]), ns)
-    execute_cell(16, code(cells[16]).replace('plt.show()', "plt.close('all')"), ns)
-    completed = int(ns['history'][-1]['epoch'])
-    print(f'\nCheckpointed epoch {completed}/{epochs} in {ns["RUN_DIR"]}')
-    if finalise:
-        if completed != epochs:
-            print('Skipped held-out test: training has not reached the requested epoch count.')
-            print('Rerun the SAME command with --finalise to resume training first.')
-            return
-        source = code(cells[18]).replace("torch.cuda.get_device_name(0)",
-                                         "torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'")
-        source = source.replace('plt.show()', "plt.close('all')")
-        execute_cell(18, source, ns)
-        print('Live held-out evaluation saved to:', ns['RUN_DIR'])
-    else:
-        print('Held-out test NOT evaluated. Use --finalise when training is finished.')
-        print('Saved results for viva: python run_era3.py')
+    # Run summary from Vasif notebook cell 24 is also adapted to this output root.
+    exec_cell(cells, 24, ns)
+    print("\nERA 3 VASIF LIVE RUN FINISHED. FRESH metrics:", results, flush=True)
+    print("Outputs:", out, flush=True)
+    print("NOTE: demo uses a small balanced sample and is not the published 500-epoch evaluation.")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--mode', choices=('saved', 'check', 'train'), default='saved')
-    parser.add_argument('--audio-root', help='AFFIA3K audio root with none/strong/middle/weak folders')
-    parser.add_argument('--protocol', choices=('session', 'shared'), default='session',
-                        help='Ver.2 notebook evaluation split (default session)')
-    parser.add_argument('--epochs', type=int, default=500)
-    parser.add_argument('--max-minutes', type=float, default=60,
-                        help='Training duration cap per invocation; checkpoints allow resume')
-    parser.add_argument('--finalise', action='store_true',
-                        help='Evaluate held-out test ONLY after requested epochs completed')
-    parser.add_argument('--output-root', type=Path, default=ERA/'viva_runs',
-                        help='Separate local checkpoint/output directory')
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--mode", choices=["demo", "full", "inspect"], default="demo")
+    parser.add_argument("--audio-root", help="Drive folder containing none/strong/middle/weak WAV classes")
+    parser.add_argument("--run", choices=["A", "B", "both"], default="both")
+    parser.add_argument("--epochs", type=int, default=None)
+    parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument("--train-per-class", type=int, default=4)
+    parser.add_argument("--val-per-class", type=int, default=2)
+    parser.add_argument("--test-per-class", type=int, default=2)
+    parser.add_argument("--output-root", type=Path, default=None)
     args = parser.parse_args()
+    args.epochs = args.epochs if args.epochs is not None else (1 if args.mode == "demo" else 500)
+    args.batch_size = args.batch_size if args.batch_size is not None else (4 if args.mode == "demo" else 300)
     try:
-        verify()
-        if args.mode == 'saved':
-            saved()
-        else:
-            root = pick_audio_root(args.audio_root)
-            preflight(root, require_files=args.mode == 'train')
-            if args.mode == 'train':
-                if args.epochs < 1 or args.max_minutes <= 0:
-                    parser.error('--epochs and --max-minutes must be positive')
-                assert root is not None
-                train(root, args.epochs, args.max_minutes, args.protocol,
-                      args.finalise, args.output_root.expanduser().resolve())
+        execute(args)
         return 0
-    except (FileNotFoundError, RuntimeError, ValueError) as exc:
-        print('\nERROR:', exc, file=sys.stderr)
+    except (Exception, KeyboardInterrupt) as ex:
+        print(f"\nERA 3 VASIF LAUNCHER FAILED: {type(ex).__name__}: {ex}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
         return 1
 
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__ == "__main__":
+    raise SystemExit(main())
