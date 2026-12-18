@@ -22,28 +22,65 @@ Every era solves the same task: classify a short clip of a fish tank into one of
 | **1** | Mallekh et al. (2003), *Aquaculture* 221 | Sound | Hand-made rule: band-pass filter → sound variance → thresholds | [`Era_1/`](Era_1/) | Done |
 | **2** | Liu et al. (2014), *Aquacultural Engineering* 60 | Video | Hand-made rule: frame differences (CVFAI) → thresholds | [`Era_2/`](Era_2/) | Done |
 | **3** | Cui et al. (2022), IEEE MLSP | Sound | Deep learning: CNN6 learns features from a mel spectrogram | [`Era_3/`](Era_3/) | Done |
-| **4** | Cui et al. (2025), IEEE TASE (U-FFIA) | Sound + video | Deep learning: one transformer for audio, video or both | [`Era_4/`](Era_4/) | - |
+| **4** | Cui et al. (2025), IEEE TASE (U-FFIA) | Sound + video | Deep learning: one transformer for audio, video or both | [`Era_4/`](Era_4/) | Done |
 
 The story: **hand-made rules on one signal (Eras 1–2) → features learned by a neural network (Era 3) → models that combine sound and video (Era 4).**
 
 ---
 
 
+
 ## Results so far
 
-All three eras were tested on **the same 218 test clips** from the shared split (`splits/split.csv`).
+This research evaluates four approaches to fish-feeding intensity assessment, progressing from traditional signal-processing methods to deep-learning models.
 
-| Era | Method | Input | Test accuracy | Macro F1 | Details |
-|---|---|---|---|---|---|
-| 1 | Acoustic rules (Mallekh 2003) | Audio | 0.394 | 0.400 | [`Era_1/results/metrics.json`](Era_1/results/metrics.json) |
-| 2 | CVFAI (Liu 2014) | Video | 0.317 | 0.317 | [`Era_2/results/summary.json`](Era_2/results/summary.json) |
-| **3** | **CNN6 (Cui 2022)** | **Audio** | **0.482** | **0.482** | [`Era_3/README.md`](Era_3/README.md) |
+The results are presented in two categories because the original historical methods primarily measure relationships with feeding intensity, whereas the recent methods perform four-class classification.
 
-Chance level is 0.25, because there are four balanced classes.
+### 1. Historical Methods — Correlation-Based Evaluation
 
-Era 3 was also tested on a split like the original paper's (3,000 clips, 200 test clips). There it reached **accuracy 0.705 and mAP 0.774**, against the paper's **0.655 and 0.746**, so the paper's result was reproduced. See [`Era_3/README.md`](Era_3/README.md).
+Eras 1 and 2 implement traditional acoustic and computer-vision approaches. Their original methodologies focus on measuring feeding activity and its relationship with feeding intensity rather than directly predicting four feeding classes.
 
-**Read the numbers with care:** the shared split is made at the clip level. Clips from the same feeding session appear in both training and testing (98 of 100 session folders), so all scores are probably higher than they would be on new, unseen feedings.
+| Era | Method | Input | R² | Pearson r | Spearman ρ | Samples | Details |
+|---|---|---|---|---|---|---|---|
+| **1** | Acoustic feeding activity — Mallekh et al. (2003) | Audio | 0.139 | 0.373 | 0.464 | 1,501 clips | [`Era_1/results/correlation_results.json`](Era_1/results/correlation_results.json) |
+| **2** | CVFAI — Liu et al. (2014) | Video | 0.215 | 0.464 | 0.419 | 3,000 clips | [`Era_2/results/liu_check.json`](Era_2/results/liu_check.json) |
+
+**Evaluation notes:**
+
+- **Era 1:** Acoustic feeding activity was correlated with the four ordered AFFIA3K feeding-intensity levels. The original Mallekh et al. method correlated acoustic activity with pellet count, so this is an adapted evaluation.
+- **Era 2:** The table reports clip-level results using setup-normalised CVFAI. At the recording level (100 recordings), R² = 0.320, Pearson r = 0.565, and Spearman ρ = 0.500.
+- Both approaches demonstrate positive associations with feeding intensity, although the correlations are moderate.
+- These correlation results are not directly comparable with classification accuracy or macro F1.
+
+### 2. Recent Methods — Deep-Learning Classification
+
+Eras 3 and 4 use neural-network architectures to predict four feeding-intensity classes: **None, Weak, Medium, and Strong**.
+
+| Era | Method | Input | Evaluation | Test clips | Accuracy | Macro F1 | mAP | Details |
+|---|---|---|---|---|---|---|---|---|
+| **3** | CNN6 — Cui et al. (2022) | Audio | Run A: Paper-style split | 200 | **0.705** | **0.706** | **0.774** | [`Era_3/README.md`](Era_3/README.md) |
+| **3** | CNN6 — Cui et al. (2022) | Audio | Run B: Shared split | 218 | **0.482** | **0.482** | **0.544** | [`Era_3/README.md`](Era_3/README.md) |
+| **4** | U-FFIA — Cui et al. (2025) | Audio-only | Shared split | | | | | [`Era_4/README.md`](Era_4/README.md) |
+| **4** | U-FFIA — Cui et al. (2025) | Video-only | Shared split | | | | | [`Era_4/README.md`](Era_4/README.md) |
+| **4** | U-FFIA — Cui et al. (2025) | Audio + Video Fusion | Shared split | | | | | [`Era_4/README.md`](Era_4/README.md) |
+
+**Evaluation notes:**
+
+- **Era 3 — Run A:** The CNN6 model achieved 70.5% accuracy and 0.774 mAP using a paper-style evaluation split of 200 test clips. The original paper reported 65.5% accuracy and 0.746 mAP. The results are consistent with a successful reproduction under a comparable evaluation protocol.
+- **Era 3 — Run B:** CNN6 achieved 48.2% accuracy, 0.482 macro F1, and 0.544 mAP on the group's shared 218-clip test split.
+- **Era 4:** The U-FFIA model supports audio-only, video-only, and audio-video fusion evaluation. Final results will be added after the team confirms the experimental metrics.
+- The chance-level accuracy for balanced four-class classification is 25%.
+
+### 3. Important Evaluation Considerations
+
+**Different evaluation protocols:** The historical-method results above use correlation-based assessments across available recordings or clips. The recent-method results report classification performance on held-out test splits. These metrics should not be interpreted as directly interchangeable.
+
+**Session leakage:** The shared split was constructed at the clip level. Clips belonging to the same feeding session may appear in both training and testing. In the shared dataset, 98 of 100 session folders appear across these partitions. Consequently, the reported classification performance may overestimate generalisation to completely unseen feeding sessions.
+
+**Full experiments vs. viva demonstrations:** The values in these tables represent previously recorded experimental results, not the shortened one-epoch demonstrations executed using the `run_era1.py` to `run_era4.py` launchers. Viva demonstration outputs are generated separately and must not replace the full experimental metrics without verification.
+
+---
+
 
 ---
 
