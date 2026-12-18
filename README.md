@@ -59,10 +59,9 @@ Eras 3 and 4 use neural-network architectures to predict four feeding-intensity 
 | Era | Method | Input | Evaluation | Test clips | Accuracy | Macro F1 | mAP | Details |
 |---|---|---|---|---|---|---|---|---|
 | **3** | CNN6 — Cui et al. (2022) | Audio | Run A: Paper-style split | 200 | **0.705** | **0.706** | **0.774** | [`Era_3/README.md`](Era_3/README.md) |
-| **3** | CNN6 — Cui et al. (2022) | Audio | Run B: Shared split | 218 | **0.482** | **0.482** | **0.544** | [`Era_3/README.md`](Era_3/README.md) |
-| **4** | U-FFIA — Cui et al. (2025) | Audio-only | Shared split | | | | | [`Era_4/README.md`](Era_4/README.md) |
-| **4** | U-FFIA — Cui et al. (2025) | Video-only | Shared split | | | | | [`Era_4/README.md`](Era_4/README.md) |
-| **4** | U-FFIA — Cui et al. (2025) | Audio + Video Fusion | Shared split | | | | | [`Era_4/README.md`](Era_4/README.md) |
+| **4** | U-FFIA — Cui et al. (2025) | Audio-only | Shared split | 218 | **0.491** | **0.467** | - | [`Era_4/README.md`](Era_4/README.md) |
+| **4** | U-FFIA — Cui et al. (2025) | Video-only | Shared split | 218 | **0.427** | **0.406** | - | [`Era_4/README.md`](Era_4/README.md) |
+| **4** | U-FFIA — Cui et al. (2025) | Audio + Video Fusion | Shared split | 218 | **0.477** | **0.485** | - | [`Era_4/README.md`](Era_4/README.md) |
 
 **Evaluation notes:**
 
